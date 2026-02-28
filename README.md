@@ -21,9 +21,16 @@ For other methods (like `pip` or Homebrew), check the [official installation gui
 
 ## Working with this Repository
 
-When you first clone or pull the repository, follow these steps to get everything running:
+When you first want to work with this repository, follow these steps to get everything running:
 
-### 1. Synchronize the Environment
+### 1. Clone the Repository
+Clone the repository to your local machine and navigate into the project directory:
+```bash
+git clone https://github.com/itu-itis23-tuncs23/YZV405E_2526_Hedgehogs.git
+cd YZV405E_2526_Hedgehogs
+```
+
+### 2. Synchronize the Environment
 Always start by syncing the dependencies. This ensures you have the exact same package versions as everyone else:
 ```bash
 uv sync
