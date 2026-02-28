@@ -1,0 +1,7 @@
+[project]
+name = "yzv405e-2526-hedgehogs"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
