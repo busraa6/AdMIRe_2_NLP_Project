@@ -1,5 +1,216 @@
+"""CLI entry point for the AdMIRe 2 pipeline."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from src.config import Config, ABLATION_CONFIGS
+from src.data.loader import load_data
+from src.data.submission import write_submission
+from src.evaluation.metrics import evaluate_predictions, ndcg_at_5, top1_accuracy
+from src.pipeline.runner import PipelineRunner
+
+
+def cmd_baseline(args):
+    """Run Phase 0 baseline on a split."""
+    config = Config.from_yaml(args.config)
+    config.pipeline = ABLATION_CONFIGS["baseline"]
+    items = load_data(args.language, args.split, config.data)
+    print(f"Loaded {len(items)} items for {args.language}/{args.split}")
+
+    runner = PipelineRunner(config)
+    predictions = runner.run(items, desc=f"Baseline {args.language}/{args.split}")
+
+    # Evaluate if gold labels exist
+    golds = [item.expected_order for item in items if item.expected_order]
+    preds_with_gold = [p for p, item in zip(predictions, items) if item.expected_order]
+
+    if golds:
+        metrics = evaluate_predictions(preds_with_gold, golds)
+        print(f"\nResults:")
+        print(f"  nDCG@5:         {metrics['ndcg_at_5']:.4f}")
+        print(f"  Top-1 accuracy: {metrics['top1_accuracy']:.4f}")
+        print(f"  Items:          {metrics['n_items']}")
+
+    if args.output:
+        write_submission(items, predictions, Path(args.output))
+        print(f"Predictions written to {args.output}")
+
+
+def cmd_run(args):
+    """Run pipeline with a named ablation config."""
+    config = Config.from_yaml(args.config)
+    if args.ablation in ABLATION_CONFIGS:
+        config.pipeline = ABLATION_CONFIGS[args.ablation]
+    else:
+        print(f"Unknown config: {args.ablation}. Available: {list(ABLATION_CONFIGS)}")
+        return
+
+    items = load_data(args.language, args.split, config.data)
+    print(f"Loaded {len(items)} items for {args.language}/{args.split}")
+    print(f"Config: {args.ablation}")
+
+    runner = PipelineRunner(config)
+    predictions = runner.run(items, desc=f"{args.ablation} {args.language}/{args.split}")
+
+    golds = [item.expected_order for item in items if item.expected_order]
+    preds_with_gold = [p for p, item in zip(predictions, items) if item.expected_order]
+
+    if golds:
+        metrics = evaluate_predictions(preds_with_gold, golds)
+        print(f"\nResults ({args.ablation}):")
+        print(f"  nDCG@5:         {metrics['ndcg_at_5']:.4f}")
+        print(f"  Top-1 accuracy: {metrics['top1_accuracy']:.4f}")
+        print(f"  Items:          {metrics['n_items']}")
+
+    if args.output:
+        write_submission(items, predictions, Path(args.output))
+        print(f"Predictions written to {args.output}")
+
+
+def cmd_evaluate(args):
+    """Compute metrics from a prediction TSV vs gold."""
+    config = Config.from_yaml(args.config)
+    gold_items = load_data(args.language, args.split, config.data)
+    pred_items = load_data(args.language, args.split, config.data)
+
+    # If a prediction file is provided, load it instead
+    if args.predictions:
+        import pandas as pd
+        import ast
+
+        df = pd.read_csv(args.predictions, sep="\t", header=0, dtype=str)
+        pred_orders = []
+        for _, row in df.iterrows():
+            order = ast.literal_eval(row["expected_order"])
+            pred_orders.append([str(x) for x in order])
+    else:
+        pred_orders = [item.expected_order for item in pred_items]
+
+    golds = [item.expected_order for item in gold_items if item.expected_order]
+
+    if not golds:
+        print("No gold labels available for this split.")
+        return
+
+    metrics = evaluate_predictions(pred_orders, golds)
+    print(f"Results for {args.language}/{args.split}:")
+    print(f"  nDCG@5:         {metrics['ndcg_at_5']:.4f}")
+    print(f"  Top-1 accuracy: {metrics['top1_accuracy']:.4f}")
+    print(f"  Items:          {metrics['n_items']}")
+
+    # Per-item breakdown
+    if args.verbose:
+        for i, (pred, gold) in enumerate(zip(pred_orders, golds)):
+            n = ndcg_at_5(pred, gold)
+            t = top1_accuracy(pred, gold)
+            item = gold_items[i]
+            print(f"  [{i:3d}] {item.compound:30s} nDCG={n:.3f} top1={t:.0f}")
+
+
+def cmd_ablation(args):
+    """Run all 4 ablation configs and output comparison table."""
+    config = Config.from_yaml(args.config)
+    items = load_data(args.language, args.split, config.data)
+    print(f"Loaded {len(items)} items for {args.language}/{args.split}")
+
+    golds = [item.expected_order for item in items if item.expected_order]
+    items_with_gold = [item for item in items if item.expected_order]
+
+    if not golds:
+        print("No gold labels — cannot run ablation comparison.")
+        return
+
+    results = {}
+    for name, pcfg in ABLATION_CONFIGS.items():
+        config.pipeline = pcfg
+        runner = PipelineRunner(config)
+        predictions = runner.run(items_with_gold, desc=name)
+        metrics = evaluate_predictions(predictions, golds)
+        results[name] = metrics
+        print(f"  {name}: nDCG@5={metrics['ndcg_at_5']:.4f}, Top-1={metrics['top1_accuracy']:.4f}")
+
+    print(f"\n{'Config':<20} {'nDCG@5':>8} {'Top-1':>8}")
+    print("-" * 38)
+    for name, m in results.items():
+        print(f"{name:<20} {m['ndcg_at_5']:>8.4f} {m['top1_accuracy']:>8.4f}")
+
+
+def cmd_submit(args):
+    """Generate submission TSVs for all test languages."""
+    config = Config.from_yaml(args.config)
+    if args.ablation in ABLATION_CONFIGS:
+        config.pipeline = ABLATION_CONFIGS[args.ablation]
+
+    languages = config.data.test_languages()
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    print(f"Generating submissions for {len(languages)} languages with config: {args.ablation}")
+
+    for lang in languages:
+        items = load_data(lang, "test", config.data)
+        runner = PipelineRunner(config)
+        predictions = runner.run(items, desc=lang)
+        out_path = output_dir / f"submission_{lang}.tsv"
+        write_submission(items, predictions, out_path)
+        print(f"  {lang}: {len(items)} items → {out_path}")
+
+    print(f"\nAll submissions written to {output_dir}/")
+
+
 def main():
-    print("Hello from yzv405e-2526-hedgehogs!")
+    parser = argparse.ArgumentParser(description="AdMIRe 2 Pipeline")
+    subparsers = parser.add_subparsers(dest="command", help="Available commands")
+
+    # baseline
+    p = subparsers.add_parser("baseline", help="Run cosine similarity baseline")
+    p.add_argument("--language", default="EN", help="Language code (EN, PT, or test language)")
+    p.add_argument("--split", default="dev", help="Data split (train/dev/test/xeval)")
+    p.add_argument("--config", default="config.yaml", help="Config YAML path")
+    p.add_argument("--output", help="Output TSV path for predictions")
+    p.set_defaults(func=cmd_baseline)
+
+    # run
+    p = subparsers.add_parser("run", help="Run pipeline with ablation config")
+    p.add_argument("--ablation", default="full", choices=list(ABLATION_CONFIGS))
+    p.add_argument("--language", default="EN")
+    p.add_argument("--split", default="dev")
+    p.add_argument("--config", default="config.yaml")
+    p.add_argument("--output", help="Output TSV path")
+    p.set_defaults(func=cmd_run)
+
+    # evaluate
+    p = subparsers.add_parser("evaluate", help="Compute metrics from predictions")
+    p.add_argument("--language", default="EN")
+    p.add_argument("--split", default="dev")
+    p.add_argument("--predictions", help="Prediction TSV (optional, uses gold if omitted)")
+    p.add_argument("--config", default="config.yaml")
+    p.add_argument("--verbose", action="store_true")
+    p.set_defaults(func=cmd_evaluate)
+
+    # ablation
+    p = subparsers.add_parser("ablation", help="Run all ablation configs")
+    p.add_argument("--language", default="EN")
+    p.add_argument("--split", default="dev")
+    p.add_argument("--config", default="config.yaml")
+    p.set_defaults(func=cmd_ablation)
+
+    # submit
+    p = subparsers.add_parser("submit", help="Generate submission TSVs for test languages")
+    p.add_argument("--ablation", default="full", choices=list(ABLATION_CONFIGS))
+    p.add_argument("--config", default="config.yaml")
+    p.add_argument("--output-dir", default="submissions")
+    p.set_defaults(func=cmd_submit)
+
+    args = parser.parse_args()
+    if args.command is None:
+        parser.print_help()
+        return
+
+    args.func(args)
 
 
 if __name__ == "__main__":

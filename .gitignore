@@ -8,3 +8,13 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Data (too large for git, ~4.5 GB)
+data/
+Sample Data.zip
+
+# LLM response cache
+.llm_cache.db
+
+# Submission outputs
+submissions/

@@ -1,0 +1,72 @@
+"""Pipeline orchestrator: wires phases per ablation config."""
+
+from __future__ import annotations
+
+from tqdm import tqdm
+
+from src.config import Config, PipelineConfig
+from src.data.loader import DataItem
+from src.models.encoder import SigLIP2Encoder
+from src.models.llm import LLMClient
+from src.pipeline.baseline import rank_baseline
+from src.pipeline.sense import classify_sense
+from src.pipeline.context import generate_context
+from src.pipeline.axis import build_semantic_axis
+from src.pipeline.projection import compute_projections
+from src.pipeline.ranking import rank_with_clustering, rank_by_projection
+
+
+class PipelineRunner:
+    """Orchestrates the ranking pipeline with configurable ablation phases."""
+
+    def __init__(self, config: Config):
+        self.config = config
+        self.encoder = SigLIP2Encoder(config.model)
+        self.llm = None
+        if config.pipeline.use_semantic_axis:
+            self.llm = LLMClient(config.model)
+
+    def rank_item(self, item: DataItem) -> list[str]:
+        """Rank a single data item's candidates."""
+        pcfg = self.config.pipeline
+
+        # Phase 0: Baseline only
+        if not pcfg.use_semantic_axis:
+            return rank_baseline(item, self.encoder, pcfg)
+
+        # Phase 1: Sense classification
+        sense = classify_sense(item.compound, item.sentence, self.llm)
+
+        # Phase 2: Context generation
+        context_text = generate_context(
+            item.compound, item.sentence, sense, self.llm
+        )
+
+        # Phase 3: Semantic axis
+        v_lit, v_fig, u = build_semantic_axis(
+            item.compound, context_text, sense, self.encoder
+        )
+
+        # Phase 4: Projection (+ optional distractor detection)
+        fused, projections, distractor_idx = compute_projections(
+            item, self.encoder, v_lit, u, pcfg
+        )
+
+        # Phase 5: Ranking
+        if pcfg.use_llm_refinement:
+            return rank_with_clustering(
+                item, projections, distractor_idx, sense, self.llm,
+                use_llm_refinement=True,
+            )
+        else:
+            return rank_by_projection(
+                item, projections, sense, distractor_idx
+            )
+
+    def run(self, items: list[DataItem], desc: str = "Processing") -> list[list[str]]:
+        """Run the pipeline on a list of data items."""
+        predictions = []
+        for item in tqdm(items, desc=desc):
+            pred = self.rank_item(item)
+            predictions.append(pred)
+        return predictions

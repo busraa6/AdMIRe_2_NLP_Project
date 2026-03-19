@@ -1,108 +1,133 @@
-# YZV405E 2526 Hedgehogs
+# AdMIRe 2 — Multimodal Idiomaticity Ranking
 
-This project uses [uv](https://docs.astral.sh/uv/) for incredibly fast Python package and project management.
+**Team Hedgehogs** | YZV405E 2025–26 | SemEval-2025 Task 1
 
-## Getting Started with `uv`
+Rank 5 candidate images by how well they depict the meaning of a potentially idiomatic expression (PIE) in context. Zero-shot evaluation across 15 languages; training data in English and Brazilian Portuguese only.
 
-### Installation
-You can install `uv` using the standalone installer. **Copy the appropriate command for your operating system and paste it into your terminal or command prompt:**
+See [plan.md](plan.md) for the full implementation plan and current progress.
 
-**macOS and Linux:**
+---
+
+## Setup
+
+This project uses [uv](https://docs.astral.sh/uv/) for package management with Python 3.12.
+
 ```bash
+# Install uv (macOS/Linux)
 curl -LsSf https://astral.sh/uv/install.sh | sh
-```
 
-**Windows:**
-```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-```
-
-For other methods (like `pip` or Homebrew), check the [official installation guide](https://docs.astral.sh/uv/getting-started/installation/).
-
-## Working with this Repository
-
-When you first want to work with this repository, follow these steps to get everything running:
-
-### 1. Clone the Repository
-Clone the repository to your local machine and navigate into the project directory:
-```bash
+# Clone and sync
 git clone https://github.com/itu-itis23-tuncs23/YZV405E_2526_Hedgehogs.git
 cd YZV405E_2526_Hedgehogs
-```
-
-### 2. Synchronize the Environment
-Always start by syncing the dependencies. This ensures you have the exact same package versions as everyone else:
-```bash
 uv sync
 ```
 
-### 2. Activating the Virtual Environment
-While `uv run` is the recommended way to execute scripts without manually activating the environment, you might sometimes want to activate the `.venv` directly (e.g., so your IDE can resolve the packages correctly or if you are doing exploratory work in the terminal):
+### Environment Variables
 
-**macOS/Linux:**
+For the full pipeline (Phases 1–5), set at least one LLM API key:
+
 ```bash
-source .venv/bin/activate
+export GEMINI_API_KEY="your-key"   # Primary (Gemini)
+export OPENAI_API_KEY="your-key"   # Fallback (OpenAI)
 ```
 
-**Windows:**
-```powershell
-.venv\Scripts\activate
+### Data
+
+Data is **not committed to git** (~4.5 GB). Place it under `data/` with this structure:
+
+```
+data/
+├── SubtaskA/
+│   ├── EN/   (train/dev/test/xeval splits with TSV + image folders)
+│   └── PT/   (same structure, includes Portuguese captions)
+└── test/
+    ├── admire_file/   (submission TSVs for 15 languages)
+    ├── Chinese/       (image folders per compound)
+    ├── Turkish/
+    └── ...
 ```
 
-### 3. Running Code
-Once synced, you can run the project's scripts using `uv run` to ensure they run inside the isolated environment:
+---
+
+## Commands
+
+All commands are run via `uv run python main.py <command>`.
+
+### `baseline` — Cosine Similarity Baseline (Phase 0)
+
 ```bash
-uv run python path/to/script.py
+uv run python main.py baseline --language EN --split dev
+uv run python main.py baseline --language PT --split train --output predictions.tsv
 ```
 
-### 4. Adding New Libraries
-If you need to install a new package for the project, **do not use `pip install`**. Instead, use `uv add`:
+### `run` — Run Pipeline with Ablation Config
+
 ```bash
-uv add <package_name>
+# Available configs: baseline, axis_only, axis_distractor, full
+uv run python main.py run --ablation full --language EN --split dev
+uv run python main.py run --ablation axis_distractor --language EN --split dev --output preds.tsv
 ```
-Using `uv add` installs the package and automatically updates `pyproject.toml` and `uv.lock`. 
 
-After adding a new library, **make sure to commit and push both `pyproject.toml` and `uv.lock`** so the rest of the team can simply `uv sync` to get the changes!
+### `evaluate` — Compute Metrics
 
-## Core Commands Reference
-
-Once `uv` is installed, you can use it to manage dependencies and run code in isolated virtual environments. Here are the most important commands:
-
-#### 1. `uv init`
-If you need to initialize a fresh Python project, `uv init` sets up the foundational files (like `pyproject.toml`):
 ```bash
-uv init
+uv run python main.py evaluate --language EN --split dev
+uv run python main.py evaluate --language EN --split dev --predictions preds.tsv --verbose
 ```
 
-#### 2. `uv add`
-To add a new dependency to the project:
-```bash
-uv add <package_name>
-# Example: uv add requests
-```
-This automatically updates `pyproject.toml`, creates or updates your `.venv`, and resolves the lockfile (`uv.lock`).
+### `ablation` — Compare All 4 Configs
 
-#### 3. `uv sync`
-If you just cloned this repository or pulled new changes, you should synchronize your environment to install the exact locked dependencies:
 ```bash
-uv sync
-```
-This reads your `uv.lock` file and perfectly recreates the environment instantly.
-
-#### 4. `uv run`
-To execute scripts or tools inside the project's isolated virtual environment (without manually activating it first):
-```bash
-uv run python my_script.py
-```
-Or to run a command like `pytest`:
-```bash
-uv run pytest
+uv run python main.py ablation --language EN --split dev
 ```
 
-#### 5. `uv remove`
-To remove a previously installed dependency from the project:
+Outputs a table comparing nDCG@5 and top-1 accuracy across all ablation configurations.
+
+### `submit` — Generate Submission TSVs
+
 ```bash
-uv remove <package_name>
-# Example: uv remove requests
+uv run python main.py submit --ablation full --output-dir submissions/
 ```
-This automatically updates `pyproject.toml`, removes the package from your `.venv`, and updates the lockfile (`uv.lock`).
+
+Generates submission files for all 15 test languages.
+
+---
+
+## Project Structure
+
+```
+src/
+├── config.py              # Config dataclasses + ablation presets
+├── data/
+│   ├── paths.py           # (language, split) → file paths
+│   ├── loader.py          # TSV parser → DataItem objects
+│   └── submission.py      # Write prediction TSVs
+├── models/
+│   ├── encoder.py         # SigLIP2 vision-language encoder
+│   └── llm.py             # Gemini/OpenAI client with disk cache
+├── pipeline/
+│   ├── baseline.py        # Phase 0: cosine similarity
+│   ├── sense.py           # Phase 1: sense classification + cues
+│   ├── context.py         # Phase 2: paraphrase generation
+│   ├── axis.py            # Phase 3: semantic axis construction
+│   ├── projection.py      # Phase 4: projection + distractor detection
+│   ├── ranking.py         # Phase 5: clustering + LLM refinement
+│   └── runner.py          # Pipeline orchestrator
+├── evaluation/
+│   └── metrics.py         # nDCG@5, top-1 accuracy
+main.py                    # CLI entry point
+config.yaml                # Default hyperparameters
+plan.md                    # Implementation plan & progress
+```
+
+---
+
+## Adding Dependencies
+
+```bash
+uv add <package>       # Adds and updates pyproject.toml + uv.lock
+uv sync                # Restores environment from lockfile
+uv run pytest          # Run tests
+```
+
+After adding a dependency, commit both `pyproject.toml` and `uv.lock`.
