@@ -44,7 +44,8 @@ class SigLIP2Encoder:
                 text=batch, padding="max_length", return_tensors="pt", truncation=True
             )
             inputs = {k: v.to(self._model.device) for k, v in inputs.items() if k in ("input_ids", "attention_mask")}
-            embeds = self._model.get_text_features(**inputs)
+            output = self._model.get_text_features(**inputs)
+            embeds = output if isinstance(output, torch.Tensor) else output.pooler_output
             embeds = torch.nn.functional.normalize(embeds, dim=-1)
             all_embeds.append(embeds.cpu())
         return torch.cat(all_embeds, dim=0)
@@ -59,7 +60,8 @@ class SigLIP2Encoder:
             batch = images[i : i + bs]
             inputs = self._processor(images=batch, return_tensors="pt")
             inputs = {k: v.to(self._model.device) for k, v in inputs.items() if k == "pixel_values"}
-            embeds = self._model.get_image_features(**inputs)
+            output = self._model.get_image_features(**inputs)
+            embeds = output if isinstance(output, torch.Tensor) else output.pooler_output
             embeds = torch.nn.functional.normalize(embeds, dim=-1)
             all_embeds.append(embeds.cpu())
         return torch.cat(all_embeds, dim=0)
