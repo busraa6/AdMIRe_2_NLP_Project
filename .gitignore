@@ -10,7 +10,7 @@ wheels/
 .venv
 
 # Data (too large for git, ~4.5 GB)
-data/
+/data/
 Sample Data.zip
 
 # LLM response cache

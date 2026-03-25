@@ -1,0 +1,130 @@
+"""Parse TSV data files into DataItem objects."""
+
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass
+from pathlib import Path
+
+import pandas as pd
+
+from src.config import DataConfig
+from src.data.paths import get_paths
+
+
+@dataclass
+class CandidateImage:
+    name: str
+    caption: str
+    caption_pt: str | None
+    image_path: Path
+
+
+@dataclass
+class DataItem:
+    compound: str
+    sentence: str
+    candidates: list[CandidateImage]
+    subset: str | None
+    sentence_type: str | None
+    expected_order: list[str] | None
+    language: str
+    split: str
+
+
+def _parse_expected_order(val: str | None) -> list[str] | None:
+    if val is None or (isinstance(val, str) and val.strip() == ""):
+        return None
+    if isinstance(val, float):
+        return None
+    try:
+        result = ast.literal_eval(val)
+        if isinstance(result, list):
+            return [str(x) for x in result]
+    except (ValueError, SyntaxError):
+        pass
+    return None
+
+
+def _load_en_pt_row(
+    row: pd.Series, ncols: int, image_dir: Path, language: str, split: str
+) -> DataItem:
+    compound = row.iloc[0]
+    subset = row.iloc[1]
+    sentence_type = row.iloc[2]
+    sentence = row.iloc[3]
+    expected_order = _parse_expected_order(row.iloc[4])
+
+    is_pt = ncols == 20
+    candidates = []
+    idx = 5
+    for _ in range(5):
+        name = row.iloc[idx]
+        caption = row.iloc[idx + 1]
+        caption_pt = row.iloc[idx + 2] if is_pt else None
+        step = 3 if is_pt else 2
+        img_path = image_dir / compound / name
+        candidates.append(CandidateImage(name, caption, caption_pt, img_path))
+        idx += step
+
+    return DataItem(
+        compound=compound,
+        sentence=sentence,
+        candidates=candidates,
+        subset=subset,
+        sentence_type=sentence_type,
+        expected_order=expected_order,
+        language=language,
+        split=split,
+    )
+
+
+def _load_test_row(
+    row: pd.Series, image_dir: Path, language: str
+) -> DataItem:
+    compound = row.iloc[0]
+    sentence = row.iloc[1]
+    expected_order = _parse_expected_order(row.iloc[2])
+
+    candidates = []
+    idx = 3
+    for _ in range(5):
+        name = row.iloc[idx]
+        caption = row.iloc[idx + 1]
+        img_path = image_dir / compound / name
+        candidates.append(CandidateImage(name, caption, None, img_path))
+        idx += 2
+
+    return DataItem(
+        compound=compound,
+        sentence=sentence,
+        candidates=candidates,
+        subset=None,
+        sentence_type=None,
+        expected_order=expected_order,
+        language=language,
+        split="test",
+    )
+
+
+def load_data(
+    language: str, split: str, data_cfg: DataConfig
+) -> list[DataItem]:
+    """Load a dataset split. Auto-detects schema from column count."""
+    tsv_path, image_dir = get_paths(language, split, data_cfg)
+
+    if not tsv_path.exists():
+        raise FileNotFoundError(f"TSV not found: {tsv_path}")
+
+    df = pd.read_csv(tsv_path, sep="\t", header=0, dtype=str)
+    df = df.fillna("")
+    ncols = len(df.columns)
+
+    items = []
+    for _, row in df.iterrows():
+        if language in ("EN", "PT"):
+            items.append(_load_en_pt_row(row, ncols, image_dir, language, split))
+        else:
+            items.append(_load_test_row(row, image_dir, language))
+
+    return items
