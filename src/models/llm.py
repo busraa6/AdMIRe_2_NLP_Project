@@ -61,7 +61,8 @@ class LLMClient:
             from google import genai
             self._gemini = genai.Client(api_key=api_key)
             return True
-        except Exception:
+        except Exception as e:
+            print(f"[LLM] Gemini init failed: {e}")
             return False
 
     def _init_openai(self):
@@ -74,7 +75,8 @@ class LLMClient:
             from openai import OpenAI
             self._openai = OpenAI(api_key=api_key)
             return True
-        except Exception:
+        except Exception as e:
+            print(f"[LLM] OpenAI init failed: {e}")
             return False
 
     def generate(self, prompt: str, cache_name: str = "generate") -> str:
@@ -93,8 +95,8 @@ class LLMClient:
                     contents=prompt,
                 )
                 result = response.text
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"[LLM] Gemini generate failed: {e}")
 
         # Fallback to OpenAI
         if result is None and self._init_openai():
@@ -104,8 +106,8 @@ class LLMClient:
                     messages=[{"role": "user", "content": prompt}],
                 )
                 result = response.choices[0].message.content
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"[LLM] OpenAI generate failed: {e}")
 
         if result is None:
             raise RuntimeError(
@@ -138,8 +140,8 @@ class LLMClient:
                     config={"response_mime_type": "application/json"},
                 )
                 result = response.text
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"[LLM] Gemini JSON generate failed: {e}")
 
         # Fallback to OpenAI with JSON mode
         if result is None and self._init_openai():
@@ -150,8 +152,8 @@ class LLMClient:
                     response_format={"type": "json_object"},
                 )
                 result = response.choices[0].message.content
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"[LLM] OpenAI JSON generate failed: {e}")
 
         if result is None:
             raise RuntimeError(
