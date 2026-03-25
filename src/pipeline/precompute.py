@@ -10,8 +10,8 @@ from tqdm import tqdm
 
 from src.data.loader import DataItem
 from src.models.llm import LLMClient
-from src.pipeline.sense import classify_sense, SenseAnalysis
-from src.pipeline.context import generate_context
+from src.pipeline.sense import _SENSE_PROMPT, SenseAnalysis
+from src.pipeline.context import _PARAPHRASE_PROMPT
 
 
 def precompute_llm_outputs(
@@ -20,17 +20,47 @@ def precompute_llm_outputs(
     """Run Phases 1-2 on all items and return results as a DataFrame."""
     rows = []
     for item in tqdm(items, desc=desc):
-        sense = classify_sense(item.compound, item.sentence, llm)
-        context_text = generate_context(item.compound, item.sentence, sense, llm)
+        # Phase 1: Sense classification
+        sense_prompt = _SENSE_PROMPT.format(
+            compound=item.compound, sentence=item.sentence
+        )
+        sense_raw = llm.generate_json(sense_prompt, cache_name="sense_classify")
+        sense = SenseAnalysis(
+            sense=sense_raw.get("sense", "idiomatic"),
+            literal_exemplars=sense_raw.get("literal_exemplars", []),
+            literal_cues=sense_raw.get("literal_cues", []),
+            figurative_cues=sense_raw.get("figurative_cues", []),
+        )
+
+        # Phase 2: Paraphrase
+        if sense.sense == "literal":
+            para_prompt = ""
+            para_raw_response = ""
+            paraphrase = item.compound
+        else:
+            para_prompt = _PARAPHRASE_PROMPT.format(
+                compound=item.compound, sentence=item.sentence
+            )
+            para_raw = llm.generate_json(para_prompt, cache_name="paraphrase")
+            para_raw_response = json.dumps(para_raw)
+            paraphrase = para_raw.get("paraphrase", item.compound)
 
         rows.append({
             "compound": item.compound,
             "sentence": item.sentence,
+            # Phase 1 raw
+            "sense_prompt": sense_prompt,
+            "sense_raw_response": json.dumps(sense_raw),
+            # Phase 1 parsed
             "sense": sense.sense,
             "literal_exemplars": json.dumps(sense.literal_exemplars),
             "literal_cues": json.dumps(sense.literal_cues),
             "figurative_cues": json.dumps(sense.figurative_cues),
-            "paraphrase": context_text,
+            # Phase 2 raw
+            "paraphrase_prompt": para_prompt,
+            "paraphrase_raw_response": para_raw_response,
+            # Phase 2 parsed
+            "paraphrase": paraphrase,
         })
 
     return pd.DataFrame(rows)
