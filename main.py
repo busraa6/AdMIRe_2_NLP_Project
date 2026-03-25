@@ -10,7 +10,9 @@ from src.config import Config, ABLATION_CONFIGS
 from src.data.loader import load_data
 from src.data.submission import write_submission
 from src.evaluation.metrics import evaluate_predictions, ndcg_at_5, top1_accuracy
+from src.models.llm import LLMClient
 from src.pipeline.runner import PipelineRunner
+from src.pipeline.precompute import precompute_llm_outputs, save_llm_outputs
 
 
 def cmd_baseline(args):
@@ -52,7 +54,8 @@ def cmd_run(args):
     print(f"Loaded {len(items)} items for {args.language}/{args.split}")
     print(f"Config: {args.ablation}")
 
-    runner = PipelineRunner(config)
+    pre_path = Path(args.precomputed) if args.precomputed else None
+    runner = PipelineRunner(config, precomputed_path=pre_path)
     predictions = runner.run(items, desc=f"{args.ablation} {args.language}/{args.split}")
 
     golds = [item.expected_order for item in items if item.expected_order]
@@ -123,10 +126,11 @@ def cmd_ablation(args):
         print("No gold labels — cannot run ablation comparison.")
         return
 
+    pre_path = Path(args.precomputed) if args.precomputed else None
     results = {}
     for name, pcfg in ABLATION_CONFIGS.items():
         config.pipeline = pcfg
-        runner = PipelineRunner(config)
+        runner = PipelineRunner(config, precomputed_path=pre_path)
         predictions = runner.run(items_with_gold, desc=name)
         metrics = evaluate_predictions(predictions, golds)
         results[name] = metrics
@@ -136,6 +140,22 @@ def cmd_ablation(args):
     print("-" * 38)
     for name, m in results.items():
         print(f"{name:<20} {m['ndcg_at_5']:>8.4f} {m['top1_accuracy']:>8.4f}")
+
+
+def cmd_precompute(args):
+    """Precompute LLM outputs (Phases 1-2) and save to readable TSV."""
+    config = Config.from_yaml(args.config)
+    items = load_data(args.language, args.split, config.data)
+    print(f"Loaded {len(items)} items for {args.language}/{args.split}")
+
+    llm = LLMClient(config.model)
+    df = precompute_llm_outputs(items, llm, desc=f"Precompute {args.language}/{args.split}")
+
+    out = Path(args.output)
+    save_llm_outputs(df, out)
+    print(f"\nSaved to {out}")
+    print(f"Columns: {list(df.columns)}")
+    print(df[["compound", "sense", "paraphrase"]].to_string(index=False))
 
 
 def cmd_submit(args):
@@ -180,6 +200,7 @@ def main():
     p.add_argument("--split", default="dev")
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--output", help="Output TSV path")
+    p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV (skips API calls)")
     p.set_defaults(func=cmd_run)
 
     # evaluate
@@ -196,7 +217,16 @@ def main():
     p.add_argument("--language", default="EN")
     p.add_argument("--split", default="dev")
     p.add_argument("--config", default="config.yaml")
+    p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV")
     p.set_defaults(func=cmd_ablation)
+
+    # precompute
+    p = subparsers.add_parser("precompute", help="Precompute LLM outputs (Phases 1-2) to TSV")
+    p.add_argument("--language", default="EN")
+    p.add_argument("--split", default="dev")
+    p.add_argument("--config", default="config.yaml")
+    p.add_argument("--output", default="llm_outputs/EN_dev.tsv", help="Output TSV path")
+    p.set_defaults(func=cmd_precompute)
 
     # submit
     p = subparsers.add_parser("submit", help="Generate submission TSVs for test languages")
