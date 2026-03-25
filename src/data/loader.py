@@ -12,6 +12,11 @@ from src.config import DataConfig
 from src.data.paths import get_paths
 
 
+def _compound_folder(compound: str) -> str:
+    """Sanitize compound name to match on-disk folder name (apostrophes → underscores)."""
+    return compound.replace("'", "_").replace("\u2019", "_")
+
+
 @dataclass
 class CandidateImage:
     name: str
@@ -63,7 +68,7 @@ def _load_en_pt_row(
         caption = row.iloc[idx + 1]
         caption_pt = row.iloc[idx + 2] if is_pt else None
         step = 3 if is_pt else 2
-        img_path = image_dir / compound / name
+        img_path = image_dir / _compound_folder(compound) / name
         candidates.append(CandidateImage(name, caption, caption_pt, img_path))
         idx += step
 
@@ -91,7 +96,7 @@ def _load_test_row(
     for _ in range(5):
         name = row.iloc[idx]
         caption = row.iloc[idx + 1]
-        img_path = image_dir / compound / name
+        img_path = image_dir / _compound_folder(compound) / name
         candidates.append(CandidateImage(name, caption, None, img_path))
         idx += 2
 
