@@ -33,11 +33,13 @@ Observed so far:
 
 ## Setup
 
-This project uses [uv](https://docs.astral.sh/uv/) with Python 3.12.
+This project uses [uv](https://docs.astral.sh/uv/) for package management with Python 3.12.
 
 ```bash
+# Install uv (macOS/Linux)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
+# Clone and sync
 git clone https://github.com/itu-itis23-tuncs23/YZV405E_2526_Hedgehogs.git
 cd YZV405E_2526_Hedgehogs
 uv sync
@@ -94,6 +96,18 @@ All commands use:
 
 ```bash
 uv run python main.py <command>
+```
+
+This means you should normally run project commands through `uv run`, for example:
+
+```bash
+uv run python main.py baseline --language EN --split dev
+```
+
+If dependencies are updated later:
+
+```bash
+uv sync
 ```
 
 ### 1. Warm SigLIP Cache
