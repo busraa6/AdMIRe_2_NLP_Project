@@ -21,9 +21,16 @@ from src.pipeline.embedding_cache import (
 from tqdm import tqdm
 
 
+def _apply_model_overrides(args, config: Config) -> None:
+    """Apply optional CLI overrides for model config."""
+    if hasattr(args, "batch_size") and args.batch_size is not None:
+        config.model.batch_size = args.batch_size
+
+
 def cmd_baseline(args):
     """Run Phase 0 baseline on a split."""
     config = Config.from_yaml(args.config)
+    _apply_model_overrides(args, config)
     config.pipeline = ABLATION_CONFIGS["baseline"]
     if args.alpha is not None:
         config.pipeline.alpha = args.alpha
@@ -67,6 +74,7 @@ def cmd_baseline(args):
 def cmd_run(args):
     """Run pipeline with a named ablation config."""
     config = Config.from_yaml(args.config)
+    _apply_model_overrides(args, config)
     if args.ablation in ABLATION_CONFIGS:
         config.pipeline = ABLATION_CONFIGS[args.ablation]
     else:
@@ -139,6 +147,7 @@ def cmd_evaluate(args):
 def cmd_ablation(args):
     """Run all 4 ablation configs and output comparison table."""
     config = Config.from_yaml(args.config)
+    _apply_model_overrides(args, config)
     items = load_data(args.language, args.split, config.data)
     print(f"Loaded {len(items)} items for {args.language}/{args.split}")
 
@@ -184,6 +193,7 @@ def cmd_precompute(args):
 def cmd_submit(args):
     """Generate submission TSVs for all test languages."""
     config = Config.from_yaml(args.config)
+    _apply_model_overrides(args, config)
     if args.ablation in ABLATION_CONFIGS:
         config.pipeline = ABLATION_CONFIGS[args.ablation]
 
@@ -207,6 +217,7 @@ def cmd_submit(args):
 def cmd_cache_embeddings(args):
     """Precompute and persist SigLIP embeddings for one or more splits."""
     config = Config.from_yaml(args.config)
+    _apply_model_overrides(args, config)
     runner = PipelineRunner(config)
 
     if args.all:
@@ -255,6 +266,7 @@ def main():
     p.add_argument("--split", default="dev", help="Data split (train/dev/test/xeval)")
     p.add_argument("--config", default="config.yaml", help="Config YAML path")
     p.add_argument("--alpha", type=float, help="Caption/image fusion weight (0=image only, 1=caption only)")
+    p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
     p.add_argument("--output", help="Output TSV path for predictions")
     p.set_defaults(func=cmd_baseline)
 
@@ -264,6 +276,7 @@ def main():
     p.add_argument("--language", default="EN")
     p.add_argument("--split", default="dev")
     p.add_argument("--config", default="config.yaml")
+    p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
     p.add_argument("--output", help="Output TSV path")
     p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV (skips API calls)")
     p.set_defaults(func=cmd_run)
@@ -282,6 +295,7 @@ def main():
     p.add_argument("--language", default="EN")
     p.add_argument("--split", default="dev")
     p.add_argument("--config", default="config.yaml")
+    p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
     p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV")
     p.set_defaults(func=cmd_ablation)
 
@@ -299,12 +313,14 @@ def main():
     p.add_argument("--split", default="dev", help="Data split (train/dev/test/xeval)")
     p.add_argument("--all", action="store_true", help="Cache all EN/PT splits and all zero-shot test languages")
     p.add_argument("--config", default="config.yaml")
+    p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
     p.set_defaults(func=cmd_cache_embeddings)
 
     # submit
     p = subparsers.add_parser("submit", help="Generate submission TSVs for test languages")
     p.add_argument("--ablation", default="full", choices=list(ABLATION_CONFIGS))
     p.add_argument("--config", default="config.yaml")
+    p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
     p.add_argument("--output-dir", default="submissions")
     p.set_defaults(func=cmd_submit)
 
