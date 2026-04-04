@@ -75,6 +75,37 @@ def cmd_baseline(args):
         print(f"  Top-1 accuracy: {metrics['top1_accuracy']:.4f}")
         print(f"  Items:          {metrics['n_items']}")
 
+        literal_pairs = [
+            (pred, item.expected_order)
+            for pred, item in zip(predictions, items)
+            if item.expected_order and item.sentence_type == "literal"
+        ]
+        idiomatic_pairs = [
+            (pred, item.expected_order)
+            for pred, item in zip(predictions, items)
+            if item.expected_order and item.sentence_type == "idiomatic"
+        ]
+
+        if literal_pairs:
+            literal_metrics = evaluate_predictions(
+                [pred for pred, _ in literal_pairs],
+                [gold for _, gold in literal_pairs],
+            )
+            print(f"\nLiteral-only:")
+            print(f"  nDCG@5:         {literal_metrics['ndcg_at_5']:.4f}")
+            print(f"  Top-1 accuracy: {literal_metrics['top1_accuracy']:.4f}")
+            print(f"  Items:          {literal_metrics['n_items']}")
+
+        if idiomatic_pairs:
+            idiomatic_metrics = evaluate_predictions(
+                [pred for pred, _ in idiomatic_pairs],
+                [gold for _, gold in idiomatic_pairs],
+            )
+            print(f"\nIdiomatic-only:")
+            print(f"  nDCG@5:         {idiomatic_metrics['ndcg_at_5']:.4f}")
+            print(f"  Top-1 accuracy: {idiomatic_metrics['top1_accuracy']:.4f}")
+            print(f"  Items:          {idiomatic_metrics['n_items']}")
+
     if args.output:
         write_submission(items, predictions, Path(args.output))
         print(f"Predictions written to {args.output}")

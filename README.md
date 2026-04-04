@@ -2,132 +2,301 @@
 
 **Team Hedgehogs** | YZV405E 2025–26 | SemEval-2025 Task 1
 
-Rank 5 candidate images by how well they depict the meaning of a potentially idiomatic expression (PIE) in context. Zero-shot evaluation across 15 languages; training data in English and Brazilian Portuguese only.
+This repository implements a multimodal ranking system for AdMIRe 2 Subtask A.
+Given a context sentence containing a potentially idiomatic expression (PIE) and 5 candidate images, the system ranks the images from best to worst.
 
-See [plan.md](plan.md) for the full implementation plan and current progress.
+Training data is available only for English (`EN`) and Brazilian Portuguese (`PT`).
+The multilingual `data/test/` set should be treated as final blind-style zero-shot evaluation only.
 
----
+See also:
+- [plan.md](plan.md)
+- [evaluation_protocol.md](evaluation_protocol.md)
+
+## Current Status
+
+Implemented:
+- SigLIP2 baseline with image+caption fusion
+- Split-level SigLIP embedding cache
+- LLM sense classification evaluation
+- Two advanced sense modes:
+  - `single_step`
+  - `two_step`
+- Full pipeline phases 0–5
+- Submission generation for multilingual test languages
+
+Observed so far:
+- On baseline experiments, `alpha=0` (image-only) performed best among the tested baseline fusion values.
+- Sense classification experiments currently compare:
+  - `baseline` prompt
+  - `single_step` advanced prompt
+  - `two_step` advanced prompt
 
 ## Setup
 
-This project uses [uv](https://docs.astral.sh/uv/) for package management with Python 3.12.
+This project uses [uv](https://docs.astral.sh/uv/) with Python 3.12.
 
 ```bash
-# Install uv (macOS/Linux)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# Clone and sync
 git clone https://github.com/itu-itis23-tuncs23/YZV405E_2526_Hedgehogs.git
 cd YZV405E_2526_Hedgehogs
 uv sync
 ```
 
-### Environment Variables
+## Environment Variables
 
-For the full pipeline (Phases 1–5), set at least one LLM API key:
+For any LLM-based stage, set at least one API key:
 
 ```bash
-export GEMINI_API_KEY="your-key"   # Primary (Gemini)
-export OPENAI_API_KEY="your-key"   # Fallback (OpenAI)
+export GEMINI_API_KEY="your-key"
+export OPENAI_API_KEY="your-key"
 ```
 
-### Data
+Current defaults in [config.yaml](config.yaml):
+- `primary_llm: openai`
+- `openai_model: gpt-5.2`
+- `openai_reasoning_effort: none`
+- `gemini_model: gemini-3-flash-preview`
+- `temperature: 0.0`
 
-Data is **not committed to git** (~4.5 GB). Place it under `data/` with this structure:
+## Data Layout
 
-```
+Data is not committed to git.
+
+```text
 data/
 ├── SubtaskA/
-│   ├── EN/   (train/dev/test/xeval splits with TSV + image folders)
-│   └── PT/   (same structure, includes Portuguese captions)
+│   ├── EN/
+│   │   ├── Train
+│   │   ├── Dev (Labelled)
+│   │   ├── Test (Labelled)
+│   │   └── Extended Evaluation (Labelled)
+│   └── PT/
+│       ├── Train
+│       ├── Dev (Labelled)
+│       ├── Test (Labelled)
+│       └── Extended Evaluation (Labelled)
 └── test/
-    ├── admire_file/   (submission TSVs for 15 languages)
-    ├── Chinese/       (image folders per compound)
+    ├── admire_file/          # multilingual submission TSVs
+    ├── Chinese/
     ├── Turkish/
     └── ...
 ```
 
----
+Important:
+- `SubtaskA` is labeled and should be used for development/evaluation.
+- `data/test` is the multilingual blind-style set and should not be used for tuning.
+- `xeval` is not a fully unseen-concept split; it uses the same PIE inventory with different contexts/images.
 
-## Commands
+## Main Commands
 
-All commands are run via `uv run python main.py <command>`.
-
-### `baseline` — Cosine Similarity Baseline (Phase 0)
-
-```bash
-uv run python main.py baseline --language EN --split dev
-uv run python main.py baseline --language PT --split train --output predictions.tsv
-```
-
-### `run` — Run Pipeline with Ablation Config
+All commands use:
 
 ```bash
-# Available configs: baseline, axis_only, axis_distractor, full
-uv run python main.py run --ablation full --language EN --split dev
-uv run python main.py run --ablation axis_distractor --language EN --split dev --output preds.tsv
+uv run python main.py <command>
 ```
 
-### `evaluate` — Compute Metrics
+### 1. Warm SigLIP Cache
+
+Cache a single split:
 
 ```bash
-uv run python main.py evaluate --language EN --split dev
-uv run python main.py evaluate --language EN --split dev --predictions preds.tsv --verbose
+uv run python main.py cache-embeddings --language EN --split dev --batch-size 32
 ```
 
-### `ablation` — Compare All 4 Configs
+Cache everything:
 
 ```bash
-uv run python main.py ablation --language EN --split dev
+uv run python main.py cache-embeddings --all --batch-size 32
 ```
 
-Outputs a table comparing nDCG@5 and top-1 accuracy across all ablation configurations.
+This writes split-level caches under `.embedding_cache/`.
 
-### `submit` — Generate Submission TSVs
+### 2. Baseline Ranking
+
+Default baseline uses:
+- SigLIP cosine similarity
+- query text = full sentence
+- candidate = fused caption/image embedding
+
+Examples:
 
 ```bash
-uv run python main.py submit --ablation full --output-dir submissions/
+uv run python main.py baseline --language EN --split dev --alpha 0
+uv run python main.py baseline --language EN --split dev --alpha 0.5
+uv run python main.py baseline --language EN --split dev --alpha 1
 ```
 
-Generates submission files for all 15 test languages.
+Meaning of `alpha`:
+- `0` = image-only
+- `0.5` = equal fusion
+- `1` = caption-only
 
----
+You can also switch the baseline query text:
+
+```bash
+uv run python main.py baseline --language EN --split dev --alpha 0 --query-mode sentence
+uv run python main.py baseline --language EN --split dev --alpha 0 --query-mode compound
+```
+
+Meaning of `query-mode`:
+- `sentence` = use full context sentence as the query text
+- `compound` = use only the PIE string as the query text
+
+### 3. Sense Classification Evaluation
+
+Compare the minimal baseline prompt against an advanced prompt:
+
+```bash
+uv run python main.py evaluate-sense --language EN --split dev --sense-mode single_step
+uv run python main.py evaluate-sense --language EN --split dev --sense-mode two_step
+```
+
+Sense modes:
+- `single_step` = one advanced prompt call
+- `two_step` = literal-first scaffold call + final decision call
+
+Verbose output:
+
+```bash
+uv run python main.py evaluate-sense --language EN --split dev --sense-mode two_step --verbose
+```
+
+### 4. Full Pipeline
+
+```bash
+uv run python main.py run --ablation full --language EN --split dev --sense-mode two_step
+uv run python main.py run --ablation axis_distractor --language EN --split dev --sense-mode single_step
+```
+
+Ablations:
+- `baseline`
+- `axis_only`
+- `axis_distractor`
+- `full`
+
+### 5. Compare All Ablations
+
+```bash
+uv run python main.py ablation --language EN --split dev --sense-mode two_step
+```
+
+### 6. Precompute LLM Outputs
+
+```bash
+uv run python main.py precompute --language EN --split dev --output llm_outputs/EN_dev.tsv
+```
+
+### 7. Generate Submissions
+
+```bash
+uv run python main.py submit --ablation full --sense-mode two_step --output-dir submissions/
+```
+
+## LLM Caching
+
+LLM calls are cached in:
+- `.llm_cache.db`
+- `llm_cache_log.jsonl`
+
+The cache stores:
+- prompt
+- raw response
+- parsed response
+- provider
+- model
+- temperature
+- response format
+- timestamp
+
+This is meant to prevent repeated API spending during prompt experiments.
+
+## Prompt Variants
+
+### Sense Baseline Prompt
+
+The baseline prompt only asks for:
+- `sense`
+
+### Sense Advanced `single_step`
+
+One call that asks for:
+- `sense`
+- `literal_exemplars`
+- `literal_cues`
+- `figurative_cues`
+
+### Sense Advanced `two_step`
+
+Two calls:
+1. literal/figurative scaffold
+2. final `sense` decision using that scaffold
+
+## Recommended Workflow
+
+If continuing experiments from the current codebase, use this order:
+
+1. Warm the split cache you need.
+2. Run baseline experiments on `EN/dev`.
+3. Compare `query-mode sentence` vs `query-mode compound`.
+4. Compare `evaluate-sense` results on `EN/dev`.
+5. Optionally repeat on `PT/dev`.
+6. Freeze the best settings.
+7. Run full pipeline ablations on `EN/dev`.
+8. Only after that, run held-out checks and multilingual submission generation.
+
+## Recommended Splits
+
+Use:
+- `EN/train`, `PT/train` for development
+- `EN/dev`, `PT/dev` for prompt/model selection
+- `EN/test`, `PT/test` for later held-out checks
+- `EN/xeval`, `PT/xeval` for extra robustness analysis
+- `data/test` only for final multilingual evaluation
 
 ## Project Structure
 
-```
+```text
 src/
-├── config.py              # Config dataclasses + ablation presets
+├── config.py
 ├── data/
-│   ├── paths.py           # (language, split) → file paths
-│   ├── loader.py          # TSV parser → DataItem objects
-│   └── submission.py      # Write prediction TSVs
-├── models/
-│   ├── encoder.py         # SigLIP2 vision-language encoder
-│   └── llm.py             # Gemini/OpenAI client with disk cache
-├── pipeline/
-│   ├── baseline.py        # Phase 0: cosine similarity
-│   ├── sense.py           # Phase 1: sense classification + cues
-│   ├── context.py         # Phase 2: paraphrase generation
-│   ├── axis.py            # Phase 3: semantic axis construction
-│   ├── projection.py      # Phase 4: projection + distractor detection
-│   ├── ranking.py         # Phase 5: clustering + LLM refinement
-│   └── runner.py          # Pipeline orchestrator
+│   ├── loader.py
+│   ├── paths.py
+│   └── submission.py
 ├── evaluation/
-│   └── metrics.py         # nDCG@5, top-1 accuracy
-main.py                    # CLI entry point
-config.yaml                # Default hyperparameters
-plan.md                    # Implementation plan & progress
+│   └── metrics.py
+├── models/
+│   ├── encoder.py
+│   └── llm.py
+└── pipeline/
+    ├── axis.py
+    ├── baseline.py
+    ├── context.py
+    ├── embedding_cache.py
+    ├── precompute.py
+    ├── projection.py
+    ├── ranking.py
+    ├── runner.py
+    └── sense.py
+main.py
+config.yaml
+README.md
+evaluation_protocol.md
+plan.md
 ```
 
----
+## Notes For Colab
+
+- Prefer copying `data/` to local Colab disk instead of reading directly from Google Drive symlinks.
+- If cache format changes, delete `.embedding_cache/` and rebuild it.
+- Do not commit cache zips or generated artifacts to git.
 
 ## Adding Dependencies
 
 ```bash
-uv add <package>       # Adds and updates pyproject.toml + uv.lock
-uv sync                # Restores environment from lockfile
-uv run pytest          # Run tests
+uv add <package>
+uv sync
+uv run pytest
 ```
 
-After adding a dependency, commit both `pyproject.toml` and `uv.lock`.
+After adding dependencies, commit both `pyproject.toml` and `uv.lock`.
