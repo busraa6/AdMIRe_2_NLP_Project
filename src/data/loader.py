@@ -12,9 +12,23 @@ from src.config import DataConfig
 from src.data.paths import get_paths
 
 
-def _compound_folder(compound: str) -> str:
-    """Sanitize compound name to match on-disk folder name (apostrophes → underscores)."""
-    return compound.replace("'", "_").replace("\u2019", "_")
+def _compound_folder_path(image_dir: Path, compound: str) -> Path:
+    """Resolve the on-disk compound folder.
+
+    Some datasets keep apostrophes in folder names, while others replace them
+    with underscores. Prefer the exact compound name, then fall back to the
+    underscore-normalized variant.
+    """
+    exact = image_dir / compound
+    if exact.exists():
+        return exact
+
+    normalized = compound.replace("'", "_").replace("\u2019", "_")
+    fallback = image_dir / normalized
+    if fallback.exists():
+        return fallback
+
+    return exact
 
 
 @dataclass
@@ -59,6 +73,7 @@ def _load_en_pt_row(
     sentence_type = row.iloc[2]
     sentence = row.iloc[3]
     expected_order = _parse_expected_order(row.iloc[4])
+    compound_dir = _compound_folder_path(image_dir, compound)
 
     is_pt = ncols == 20
     candidates = []
@@ -68,7 +83,7 @@ def _load_en_pt_row(
         caption = row.iloc[idx + 1]
         caption_pt = row.iloc[idx + 2] if is_pt else None
         step = 3 if is_pt else 2
-        img_path = image_dir / _compound_folder(compound) / name
+        img_path = compound_dir / name
         candidates.append(CandidateImage(name, caption, caption_pt, img_path))
         idx += step
 
@@ -90,13 +105,14 @@ def _load_test_row(
     compound = row.iloc[0]
     sentence = row.iloc[1]
     expected_order = _parse_expected_order(row.iloc[2])
+    compound_dir = _compound_folder_path(image_dir, compound)
 
     candidates = []
     idx = 3
     for _ in range(5):
         name = row.iloc[idx]
         caption = row.iloc[idx + 1]
-        img_path = image_dir / _compound_folder(compound) / name
+        img_path = compound_dir / name
         candidates.append(CandidateImage(name, caption, None, img_path))
         idx += 2
 
