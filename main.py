@@ -18,6 +18,11 @@ from src.pipeline.embedding_cache import (
     get_split_cache_dir,
     load_or_compute_split_embeddings,
 )
+from src.pipeline.sense import (
+    classify_sense,
+    classify_sense_baseline,
+    classify_sense_single_step,
+)
 from tqdm import tqdm
 
 
@@ -34,12 +39,15 @@ def cmd_baseline(args):
     config.pipeline = ABLATION_CONFIGS["baseline"]
     if args.alpha is not None:
         config.pipeline.alpha = args.alpha
+    if args.query_mode is not None:
+        config.pipeline.baseline_query_mode = args.query_mode
     items = load_data(args.language, args.split, config.data)
     print(f"Loaded {len(items)} items for {args.language}/{args.split}")
     print(f"Alpha: {config.pipeline.alpha}")
+    print(f"Query mode: {config.pipeline.baseline_query_mode}")
 
     runner = PipelineRunner(config)
-    sentence_embs, caption_embs, image_embs, source = load_or_compute_split_embeddings(
+    sentence_embs, compound_embs, caption_embs, image_embs, source = load_or_compute_split_embeddings(
         items,
         args.language,
         args.split,
@@ -52,6 +60,7 @@ def cmd_baseline(args):
         sentence_embs,
         caption_embs,
         image_embs,
+        compound_embs,
         config.pipeline,
     )
 
@@ -77,6 +86,8 @@ def cmd_run(args):
     _apply_model_overrides(args, config)
     if args.ablation in ABLATION_CONFIGS:
         config.pipeline = ABLATION_CONFIGS[args.ablation]
+        if args.sense_mode is not None:
+            config.pipeline.sense_mode = args.sense_mode
     else:
         print(f"Unknown config: {args.ablation}. Available: {list(ABLATION_CONFIGS)}")
         return
@@ -148,6 +159,8 @@ def cmd_ablation(args):
     """Run all 4 ablation configs and output comparison table."""
     config = Config.from_yaml(args.config)
     _apply_model_overrides(args, config)
+    if args.sense_mode is not None:
+        config.pipeline.sense_mode = args.sense_mode
     items = load_data(args.language, args.split, config.data)
     print(f"Loaded {len(items)} items for {args.language}/{args.split}")
 
@@ -196,6 +209,8 @@ def cmd_submit(args):
     _apply_model_overrides(args, config)
     if args.ablation in ABLATION_CONFIGS:
         config.pipeline = ABLATION_CONFIGS[args.ablation]
+        if args.sense_mode is not None:
+            config.pipeline.sense_mode = args.sense_mode
 
     languages = config.data.test_languages()
     output_dir = Path(args.output_dir)
@@ -256,6 +271,75 @@ def cmd_cache_embeddings(args):
         tqdm.write(f"  cache dir: {cache_dir}")
 
 
+def _sense_metrics(predictions: list[str], golds: list[str]) -> dict[str, int | float]:
+    tp = sum(pred == "idiomatic" and gold == "idiomatic" for pred, gold in zip(predictions, golds))
+    tn = sum(pred == "literal" and gold == "literal" for pred, gold in zip(predictions, golds))
+    fp = sum(pred == "idiomatic" and gold == "literal" for pred, gold in zip(predictions, golds))
+    fn = sum(pred == "literal" and gold == "idiomatic" for pred, gold in zip(predictions, golds))
+    n = len(golds)
+    return {
+        "accuracy": (tp + tn) / n if n else 0.0,
+        "n_items": n,
+        "tp_idiomatic": tp,
+        "tn_literal": tn,
+        "fp_idiomatic": fp,
+        "fn_literal": fn,
+    }
+
+
+def _print_sense_metrics(title: str, metrics: dict[str, int | float]) -> None:
+    print(f"\n{title}")
+    print(f"  Accuracy: {metrics['accuracy']:.4f}")
+    print(f"  Items:    {metrics['n_items']}")
+    print("  Confusion Matrix (gold x pred)")
+    print("                idiomatic  literal")
+    print(f"    idiomatic   {metrics['tp_idiomatic']:>9} {metrics['fn_literal']:>8}")
+    print(f"    literal     {metrics['fp_idiomatic']:>9} {metrics['tn_literal']:>8}")
+
+
+def cmd_evaluate_sense(args):
+    """Evaluate sense classification prompts against gold sentence_type."""
+    config = Config.from_yaml(args.config)
+    items = load_data(args.language, args.split, config.data)
+    labeled_items = [item for item in items if item.sentence_type in {"idiomatic", "literal"}]
+
+    if not labeled_items:
+        print("No gold sentence_type labels available for this split.")
+        return
+
+    llm = LLMClient(config.model)
+    golds = [item.sentence_type for item in labeled_items]
+    baseline_preds = []
+    advanced_preds = []
+
+    for item in tqdm(labeled_items, desc=f"Sense eval {args.language}/{args.split}"):
+        baseline_preds.append(classify_sense_baseline(item.compound, item.sentence, llm))
+        if args.sense_mode == "single_step":
+            advanced_preds.append(
+                classify_sense_single_step(item.compound, item.sentence, llm).sense
+            )
+        else:
+            advanced_preds.append(classify_sense(item.compound, item.sentence, llm).sense)
+
+    baseline_metrics = _sense_metrics(baseline_preds, golds)
+    advanced_metrics = _sense_metrics(advanced_preds, golds)
+
+    _print_sense_metrics("Baseline Prompt", baseline_metrics)
+    advanced_title = (
+        "Advanced Prompt (Single-Step)"
+        if args.sense_mode == "single_step"
+        else "Advanced Prompt (Two-Step)"
+    )
+    _print_sense_metrics(advanced_title, advanced_metrics)
+
+    if args.verbose:
+        print("\nPer-item predictions")
+        for item, gold, base_pred, adv_pred in zip(labeled_items, golds, baseline_preds, advanced_preds):
+            print(
+                f"  {item.compound:30s} gold={gold:9s} baseline={base_pred:9s} advanced={adv_pred:9s}"
+            )
+
+
 def main():
     parser = argparse.ArgumentParser(description="AdMIRe 2 Pipeline")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
@@ -266,6 +350,7 @@ def main():
     p.add_argument("--split", default="dev", help="Data split (train/dev/test/xeval)")
     p.add_argument("--config", default="config.yaml", help="Config YAML path")
     p.add_argument("--alpha", type=float, help="Caption/image fusion weight (0=image only, 1=caption only)")
+    p.add_argument("--query-mode", choices=["sentence", "compound"], help="Baseline query text")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
     p.add_argument("--output", help="Output TSV path for predictions")
     p.set_defaults(func=cmd_baseline)
@@ -277,6 +362,7 @@ def main():
     p.add_argument("--split", default="dev")
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
+    p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
     p.add_argument("--output", help="Output TSV path")
     p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV (skips API calls)")
     p.set_defaults(func=cmd_run)
@@ -290,12 +376,22 @@ def main():
     p.add_argument("--verbose", action="store_true")
     p.set_defaults(func=cmd_evaluate)
 
+    # evaluate-sense
+    p = subparsers.add_parser("evaluate-sense", help="Evaluate PIE sense classification prompts")
+    p.add_argument("--language", default="EN")
+    p.add_argument("--split", default="dev")
+    p.add_argument("--config", default="config.yaml")
+    p.add_argument("--sense-mode", default="two_step", choices=["single_step", "two_step"])
+    p.add_argument("--verbose", action="store_true")
+    p.set_defaults(func=cmd_evaluate_sense)
+
     # ablation
     p = subparsers.add_parser("ablation", help="Run all ablation configs")
     p.add_argument("--language", default="EN")
     p.add_argument("--split", default="dev")
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
+    p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
     p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV")
     p.set_defaults(func=cmd_ablation)
 
@@ -321,6 +417,7 @@ def main():
     p.add_argument("--ablation", default="full", choices=list(ABLATION_CONFIGS))
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
+    p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
     p.add_argument("--output-dir", default="submissions")
     p.set_defaults(func=cmd_submit)
 

@@ -43,14 +43,19 @@ class ModelConfig:
     device: str = "cuda"
     dtype: str = "float16"
     batch_size: int = 8
-    gemini_model: str = "gemini-2.0-flash"
-    openai_model: str = "gpt-4o-mini"
+    primary_llm: str = "gemini"
+    gemini_model: str = "gemini-3-flash-preview"
+    openai_model: str = "gpt-5.2"
+    temperature: float | None = None
+    openai_reasoning_effort: str | None = "none"
 
 
 @dataclass
 class PipelineConfig:
     alpha: float = 0.5  # caption vs image fusion weight
     beta: float = 0.5  # residual vs pairwise distance for distractor
+    baseline_query_mode: str = "sentence"
+    sense_mode: str = "two_step"
     use_semantic_axis: bool = True
     use_distractor_detection: bool = True
     use_llm_refinement: bool = True

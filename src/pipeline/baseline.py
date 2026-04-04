@@ -18,8 +18,9 @@ def rank_baseline(
 
     Fusion: x_i = alpha * caption_emb + (1-alpha) * image_emb
     """
-    # Encode sentence
-    sentence_emb = encoder.encode_texts([item.sentence])[0]
+    # Encode query text
+    query_text = item.compound if config.baseline_query_mode == "compound" else item.sentence
+    sentence_emb = encoder.encode_texts([query_text])[0]
 
     # Encode captions
     captions = [c.caption for c in item.candidates]
@@ -47,13 +48,15 @@ def rank_baseline_from_embeddings(
     sentence_emb: torch.Tensor,
     caption_embs: torch.Tensor,
     image_embs: torch.Tensor,
+    compound_emb: torch.Tensor | None,
     config: PipelineConfig,
 ) -> list[str]:
     """Rank candidates using precomputed sentence/caption/image embeddings."""
+    query_emb = compound_emb if config.baseline_query_mode == "compound" and compound_emb is not None else sentence_emb
     alpha = config.alpha
     fused = alpha * caption_embs + (1 - alpha) * image_embs
     fused = torch.nn.functional.normalize(fused, dim=-1)
-    sims = torch.mv(fused, sentence_emb)
+    sims = torch.mv(fused, query_emb)
     order = torch.argsort(sims, descending=True)
     return [item.candidates[i].name for i in order]
 
@@ -63,12 +66,14 @@ def rank_baseline_batch(
     sentence_embs: torch.Tensor,
     caption_embs: torch.Tensor,
     image_embs: torch.Tensor,
+    compound_embs: torch.Tensor | None,
     config: PipelineConfig,
 ) -> list[list[str]]:
     """Rank a full split using precomputed embeddings."""
     predictions = []
-    for item, sentence_emb, item_caption_embs, item_image_embs in zip(
-        items, sentence_embs, caption_embs, image_embs
+    compound_iter = compound_embs if compound_embs is not None else [None] * len(items)
+    for item, sentence_emb, item_caption_embs, item_image_embs, compound_emb in zip(
+        items, sentence_embs, caption_embs, image_embs, compound_iter
     ):
         predictions.append(
             rank_baseline_from_embeddings(
@@ -76,6 +81,7 @@ def rank_baseline_batch(
                 sentence_emb.float(),
                 item_caption_embs.float(),
                 item_image_embs.float(),
+                compound_emb.float() if compound_emb is not None else None,
                 config,
             )
         )

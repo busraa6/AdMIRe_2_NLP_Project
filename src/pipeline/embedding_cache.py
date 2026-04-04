@@ -72,11 +72,12 @@ def load_or_compute_split_embeddings(
     cache_dir = _cache_dir(language, split, model_cfg, root=root)
     meta_path = cache_dir / "meta.json"
     sentence_path = cache_dir / "sentence.pt"
+    compound_path = cache_dir / "compound.pt"
     caption_path = cache_dir / "captions.pt"
     image_path = cache_dir / "images.pt"
 
     signature = _items_signature(items)
-    required_files = [meta_path, sentence_path, caption_path, image_path]
+    required_files = [meta_path, sentence_path, compound_path, caption_path, image_path]
 
     if all(path.exists() for path in required_files):
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -88,21 +89,25 @@ def load_or_compute_split_embeddings(
             and meta.get("n_items") == len(items)
         ):
             sentence_embs = torch.load(sentence_path, map_location="cpu")
+            compound_embs = torch.load(compound_path, map_location="cpu")
             caption_embs = torch.load(caption_path, map_location="cpu")
             image_embs = torch.load(image_path, map_location="cpu")
-            return sentence_embs, caption_embs, image_embs, "cache"
+            return sentence_embs, compound_embs, caption_embs, image_embs, "cache"
 
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     sentences = [item.sentence for item in items]
+    compounds = [item.compound for item in items]
     flat_captions = [candidate.caption for item in items for candidate in item.candidates]
     flat_image_paths = [candidate.image_path for item in items for candidate in item.candidates]
 
     sentence_embs = encoder.encode_texts(sentences)
+    compound_embs = encoder.encode_texts(compounds)
     caption_embs = encoder.encode_texts(flat_captions).view(len(items), 5, -1)
     image_embs = encoder.encode_image_paths(flat_image_paths).view(len(items), 5, -1)
 
     torch.save(sentence_embs, sentence_path)
+    torch.save(compound_embs, compound_path)
     torch.save(caption_embs, caption_path)
     torch.save(image_embs, image_path)
 
@@ -116,4 +121,4 @@ def load_or_compute_split_embeddings(
     }
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-    return sentence_embs, caption_embs, image_embs, "computed"
+    return sentence_embs, compound_embs, caption_embs, image_embs, "computed"

@@ -10,7 +10,12 @@ from tqdm import tqdm
 
 from src.data.loader import DataItem
 from src.models.llm import LLMClient
-from src.pipeline.sense import _SENSE_PROMPT, SenseAnalysis
+from src.pipeline.sense import (
+    _SENSE_DECISION_PROMPT,
+    _SENSE_SCAFFOLD_PROMPT,
+    SenseAnalysis,
+    normalize_sense_label,
+)
 from src.pipeline.context import _PARAPHRASE_PROMPT
 
 
@@ -21,15 +26,26 @@ def precompute_llm_outputs(
     rows = []
     for item in tqdm(items, desc=desc):
         # Phase 1: Sense classification
-        sense_prompt = _SENSE_PROMPT.format(
+        scaffold_prompt = _SENSE_SCAFFOLD_PROMPT.format(
             compound=item.compound, sentence=item.sentence
         )
-        sense_raw = llm.generate_json(sense_prompt, cache_name="sense_classify")
+        scaffold_raw = llm.generate_json(scaffold_prompt, cache_name="sense_scaffold")
+        literal_exemplars = scaffold_raw.get("literal_exemplars", [])
+        literal_cues = scaffold_raw.get("literal_cues", [])
+        figurative_cues = scaffold_raw.get("figurative_cues", [])
+        decision_prompt = _SENSE_DECISION_PROMPT.format(
+            compound=item.compound,
+            sentence=item.sentence,
+            literal_exemplars="\n".join(f"- {x}" for x in literal_exemplars) or "-",
+            literal_cues="\n".join(f"- {x}" for x in literal_cues) or "-",
+            figurative_cues="\n".join(f"- {x}" for x in figurative_cues) or "-",
+        )
+        decision_raw = llm.generate_json(decision_prompt, cache_name="sense_decision")
         sense = SenseAnalysis(
-            sense=sense_raw.get("sense", "idiomatic"),
-            literal_exemplars=sense_raw.get("literal_exemplars", []),
-            literal_cues=sense_raw.get("literal_cues", []),
-            figurative_cues=sense_raw.get("figurative_cues", []),
+            sense=normalize_sense_label(decision_raw.get("sense", "idiomatic")),
+            literal_exemplars=literal_exemplars,
+            literal_cues=literal_cues,
+            figurative_cues=figurative_cues,
         )
 
         # Phase 2: Paraphrase
@@ -49,8 +65,10 @@ def precompute_llm_outputs(
             "compound": item.compound,
             "sentence": item.sentence,
             # Phase 1 raw
-            "sense_prompt": sense_prompt,
-            "sense_raw_response": json.dumps(sense_raw),
+            "sense_prompt": scaffold_prompt,
+            "sense_raw_response": json.dumps(scaffold_raw),
+            "sense_decision_prompt": decision_prompt,
+            "sense_decision_raw_response": json.dumps(decision_raw),
             # Phase 1 parsed
             "sense": sense.sense,
             "literal_exemplars": json.dumps(sense.literal_exemplars),

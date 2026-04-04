@@ -11,7 +11,7 @@ from src.data.loader import DataItem
 from src.models.encoder import SigLIP2Encoder
 from src.models.llm import LLMClient
 from src.pipeline.baseline import rank_baseline
-from src.pipeline.sense import classify_sense
+from src.pipeline.sense import classify_sense, classify_sense_single_step
 from src.pipeline.context import generate_context
 from src.pipeline.axis import build_semantic_axis
 from src.pipeline.projection import compute_projections
@@ -49,7 +49,10 @@ class PipelineRunner:
             sense = cached["sense"]
             context_text = cached["paraphrase"]
         else:
-            sense = classify_sense(item.compound, item.sentence, self.llm)
+            if pcfg.sense_mode == "single_step":
+                sense = classify_sense_single_step(item.compound, item.sentence, self.llm)
+            else:
+                sense = classify_sense(item.compound, item.sentence, self.llm)
             context_text = generate_context(
                 item.compound, item.sentence, sense, self.llm
             )
