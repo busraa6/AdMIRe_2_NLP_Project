@@ -259,7 +259,7 @@ def cmd_cache_embeddings(args):
     for language, split in tqdm(targets, desc="Caching splits"):
         items = load_data(language, split, config.data)
         tqdm.write(f"\n{language}/{split}: {len(items)} items")
-        _, _, _, source = load_or_compute_split_embeddings(
+        _, _, _, _, source = load_or_compute_split_embeddings(
             items,
             language,
             split,
