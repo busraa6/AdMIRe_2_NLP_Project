@@ -13,17 +13,39 @@ from src.evaluation.metrics import evaluate_predictions, ndcg_at_5, top1_accurac
 from src.models.llm import LLMClient
 from src.pipeline.runner import PipelineRunner
 from src.pipeline.precompute import precompute_llm_outputs, save_llm_outputs
+from src.pipeline.baseline import rank_baseline_batch
+from src.pipeline.embedding_cache import (
+    get_split_cache_dir,
+    load_or_compute_split_embeddings,
+)
 
 
 def cmd_baseline(args):
     """Run Phase 0 baseline on a split."""
     config = Config.from_yaml(args.config)
     config.pipeline = ABLATION_CONFIGS["baseline"]
+    if args.alpha is not None:
+        config.pipeline.alpha = args.alpha
     items = load_data(args.language, args.split, config.data)
     print(f"Loaded {len(items)} items for {args.language}/{args.split}")
+    print(f"Alpha: {config.pipeline.alpha}")
 
     runner = PipelineRunner(config)
-    predictions = runner.run(items, desc=f"Baseline {args.language}/{args.split}")
+    sentence_embs, caption_embs, image_embs, source = load_or_compute_split_embeddings(
+        items,
+        args.language,
+        args.split,
+        runner.encoder,
+        config.model,
+    )
+    print(f"Embedding cache: {source}")
+    predictions = rank_baseline_batch(
+        items,
+        sentence_embs,
+        caption_embs,
+        image_embs,
+        config.pipeline,
+    )
 
     # Evaluate if gold labels exist
     golds = [item.expected_order for item in items if item.expected_order]
@@ -181,6 +203,35 @@ def cmd_submit(args):
     print(f"\nAll submissions written to {output_dir}/")
 
 
+def cmd_cache_embeddings(args):
+    """Precompute and persist SigLIP embeddings for one or more splits."""
+    config = Config.from_yaml(args.config)
+    runner = PipelineRunner(config)
+
+    if args.language == "ALL":
+        if args.split == "test":
+            targets = [(lang, "test") for lang in config.data.test_languages()]
+        else:
+            targets = [("EN", args.split), ("PT", args.split)]
+    else:
+        targets = [(args.language, args.split)]
+
+    print(f"Caching embeddings for {len(targets)} target(s)")
+    for language, split in targets:
+        items = load_data(language, split, config.data)
+        print(f"\n{language}/{split}: {len(items)} items")
+        _, _, _, source = load_or_compute_split_embeddings(
+            items,
+            language,
+            split,
+            runner.encoder,
+            config.model,
+        )
+        cache_dir = get_split_cache_dir(language, split, config.model)
+        print(f"  cache status: {source}")
+        print(f"  cache dir: {cache_dir}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="AdMIRe 2 Pipeline")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
@@ -190,6 +241,7 @@ def main():
     p.add_argument("--language", default="EN", help="Language code (EN, PT, or test language)")
     p.add_argument("--split", default="dev", help="Data split (train/dev/test/xeval)")
     p.add_argument("--config", default="config.yaml", help="Config YAML path")
+    p.add_argument("--alpha", type=float, help="Caption/image fusion weight (0=image only, 1=caption only)")
     p.add_argument("--output", help="Output TSV path for predictions")
     p.set_defaults(func=cmd_baseline)
 
@@ -227,6 +279,13 @@ def main():
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--output", default="llm_outputs/EN_dev.tsv", help="Output TSV path")
     p.set_defaults(func=cmd_precompute)
+
+    # cache-embeddings
+    p = subparsers.add_parser("cache-embeddings", help="Precompute and persist SigLIP embeddings")
+    p.add_argument("--language", default="EN", help="Language code, test language, or ALL")
+    p.add_argument("--split", default="dev", help="Data split (train/dev/test/xeval)")
+    p.add_argument("--config", default="config.yaml")
+    p.set_defaults(func=cmd_cache_embeddings)
 
     # submit
     p = subparsers.add_parser("submit", help="Generate submission TSVs for test languages")
