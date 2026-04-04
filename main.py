@@ -18,6 +18,7 @@ from src.pipeline.embedding_cache import (
     get_split_cache_dir,
     load_or_compute_split_embeddings,
 )
+from tqdm import tqdm
 
 
 def cmd_baseline(args):
@@ -208,7 +209,19 @@ def cmd_cache_embeddings(args):
     config = Config.from_yaml(args.config)
     runner = PipelineRunner(config)
 
-    if args.language == "ALL":
+    if args.all:
+        targets = [
+            ("EN", "train"),
+            ("EN", "dev"),
+            ("EN", "test"),
+            ("EN", "xeval"),
+            ("PT", "train"),
+            ("PT", "dev"),
+            ("PT", "test"),
+            ("PT", "xeval"),
+        ]
+        targets.extend((lang, "test") for lang in config.data.test_languages())
+    elif args.language == "ALL":
         if args.split == "test":
             targets = [(lang, "test") for lang in config.data.test_languages()]
         else:
@@ -217,9 +230,9 @@ def cmd_cache_embeddings(args):
         targets = [(args.language, args.split)]
 
     print(f"Caching embeddings for {len(targets)} target(s)")
-    for language, split in targets:
+    for language, split in tqdm(targets, desc="Caching splits"):
         items = load_data(language, split, config.data)
-        print(f"\n{language}/{split}: {len(items)} items")
+        tqdm.write(f"\n{language}/{split}: {len(items)} items")
         _, _, _, source = load_or_compute_split_embeddings(
             items,
             language,
@@ -228,8 +241,8 @@ def cmd_cache_embeddings(args):
             config.model,
         )
         cache_dir = get_split_cache_dir(language, split, config.model)
-        print(f"  cache status: {source}")
-        print(f"  cache dir: {cache_dir}")
+        tqdm.write(f"  cache status: {source}")
+        tqdm.write(f"  cache dir: {cache_dir}")
 
 
 def main():
@@ -284,6 +297,7 @@ def main():
     p = subparsers.add_parser("cache-embeddings", help="Precompute and persist SigLIP embeddings")
     p.add_argument("--language", default="EN", help="Language code, test language, or ALL")
     p.add_argument("--split", default="dev", help="Data split (train/dev/test/xeval)")
+    p.add_argument("--all", action="store_true", help="Cache all EN/PT splits and all zero-shot test languages")
     p.add_argument("--config", default="config.yaml")
     p.set_defaults(func=cmd_cache_embeddings)
 
