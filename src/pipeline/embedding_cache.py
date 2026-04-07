@@ -14,6 +14,7 @@ from src.models.encoder import SigLIP2Encoder
 
 
 _CACHE_ROOT = Path(".embedding_cache")
+_PARAPHRASE_CACHE_ROOT = Path(".paraphrase_embedding_cache")
 
 
 def _slugify(text: str) -> str:
@@ -30,6 +31,11 @@ def _items_signature(items: list[DataItem]) -> str:
         for item in items
     ]
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _texts_signature(texts: list[str]) -> str:
+    raw = json.dumps(texts, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -50,6 +56,16 @@ def get_split_cache_dir(
     root: Path = _CACHE_ROOT,
 ) -> Path:
     """Return the on-disk cache directory for a split."""
+    return _cache_dir(language, split, model_cfg, root=root)
+
+
+def get_paraphrase_cache_dir(
+    language: str,
+    split: str,
+    model_cfg: ModelConfig,
+    root: Path = _PARAPHRASE_CACHE_ROOT,
+) -> Path:
+    """Return the on-disk cache directory for paraphrase-query embeddings."""
     return _cache_dir(language, split, model_cfg, root=root)
 
 
@@ -122,3 +138,44 @@ def load_or_compute_split_embeddings(
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     return sentence_embs, compound_embs, caption_embs, image_embs, "computed"
+
+
+def load_or_compute_text_embeddings(
+    texts: list[str],
+    cache_dir: Path,
+    cache_name: str,
+    encoder: SigLIP2Encoder,
+    model_cfg: ModelConfig,
+    extra_meta: dict[str, str] | None = None,
+) -> tuple[torch.Tensor, str]:
+    """Load or compute cached text embeddings for an arbitrary text list."""
+    meta_path = cache_dir / f"{cache_name}_meta.json"
+    tensor_path = cache_dir / f"{cache_name}.pt"
+
+    signature = _texts_signature(texts)
+    extra_meta = extra_meta or {}
+
+    if meta_path.exists() and tensor_path.exists():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if (
+            meta.get("model") == model_cfg.siglip_model
+            and meta.get("signature") == signature
+            and meta.get("n_items") == len(texts)
+            and meta.get("extra_meta", {}) == extra_meta
+        ):
+            return torch.load(tensor_path, map_location="cpu"), "cache"
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    text_embs = encoder.encode_texts(texts)
+    torch.save(text_embs, tensor_path)
+
+    meta = {
+        "model": model_cfg.siglip_model,
+        "n_items": len(texts),
+        "embedding_dim": int(text_embs.shape[-1]),
+        "signature": signature,
+        "extra_meta": extra_meta,
+    }
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    return text_embs, "computed"

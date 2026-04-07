@@ -56,6 +56,7 @@ class PipelineConfig:
     beta: float = 0.5  # residual vs pairwise distance for distractor
     baseline_query_mode: str = "sentence"
     sense_mode: str = "two_step"
+    paraphrase_mode: str = "two_step"
     use_semantic_axis: bool = True
     use_distractor_detection: bool = True
     use_llm_refinement: bool = True

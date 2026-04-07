@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 from pathlib import Path
 
 from src.data.loader import DataItem
@@ -36,3 +37,34 @@ def write_submission(
         lines.append("\t".join(parts))
 
     output_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_baseline_scores(
+    rows: list[dict[str, object]],
+    output_path: Path,
+) -> None:
+    """Write candidate-level baseline scores to a TSV."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    fieldnames = [
+        "compound",
+        "sentence",
+        "language",
+        "split",
+        "sentence_type",
+        "query_mode",
+        "alpha",
+        "candidate_name",
+        "candidate_caption",
+        "score",
+        "pred_rank",
+        "is_top1",
+        "gold_rank",
+        "gold_relevance",
+    ]
+
+    with output_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter="\t")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)

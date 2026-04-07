@@ -16,11 +16,19 @@ from src.pipeline.sense import (
     SenseAnalysis,
     normalize_sense_label,
 )
-from src.pipeline.context import _PARAPHRASE_PROMPT
+from src.pipeline.context import (
+    _MEANING_PROMPT,
+    _PARAPHRASE_PROMPT,
+    _SINGLE_STEP_PARAPHRASE_PROMPT,
+    _sentence_with_blank,
+)
 
 
 def precompute_llm_outputs(
-    items: list[DataItem], llm: LLMClient, desc: str = "Precomputing"
+    items: list[DataItem],
+    llm: LLMClient,
+    desc: str = "Precomputing",
+    paraphrase_mode: str = "two_step",
 ) -> pd.DataFrame:
     """Run Phases 1-2 on all items and return results as a DataFrame."""
     rows = []
@@ -50,16 +58,38 @@ def precompute_llm_outputs(
 
         # Phase 2: Paraphrase
         if sense.sense == "literal":
+            meaning_prompt = ""
+            meaning_raw_response = ""
+            meaning = ""
             para_prompt = ""
             para_raw_response = ""
-            paraphrase = item.compound
+            paraphrase = item.sentence
+        elif paraphrase_mode == "single_step":
+            meaning_prompt = ""
+            meaning_raw_response = ""
+            meaning = ""
+            para_prompt = _SINGLE_STEP_PARAPHRASE_PROMPT.format(
+                compound=item.compound,
+                sentence=item.sentence,
+            )
+            para_raw = llm.generate_json(para_prompt, cache_name="paraphrase_single_step")
+            para_raw_response = json.dumps(para_raw)
+            paraphrase = para_raw.get("paraphrase", item.sentence)
         else:
+            meaning_prompt = _MEANING_PROMPT.format(
+                blanked_sentence=_sentence_with_blank(item.sentence, item.compound),
+            )
+            meaning_raw = llm.generate_json(meaning_prompt, cache_name="paraphrase_meaning")
+            meaning_raw_response = json.dumps(meaning_raw)
+            meaning = str(meaning_raw.get("meaning", "")).strip() or item.compound
             para_prompt = _PARAPHRASE_PROMPT.format(
-                compound=item.compound, sentence=item.sentence
+                compound=item.compound,
+                sentence=item.sentence,
+                meaning=meaning,
             )
             para_raw = llm.generate_json(para_prompt, cache_name="paraphrase")
             para_raw_response = json.dumps(para_raw)
-            paraphrase = para_raw.get("paraphrase", item.compound)
+            paraphrase = para_raw.get("paraphrase", item.sentence)
 
         rows.append({
             "compound": item.compound,
@@ -75,9 +105,13 @@ def precompute_llm_outputs(
             "literal_cues": json.dumps(sense.literal_cues),
             "figurative_cues": json.dumps(sense.figurative_cues),
             # Phase 2 raw
+            "paraphrase_mode": paraphrase_mode,
+            "meaning_prompt": meaning_prompt,
+            "meaning_raw_response": meaning_raw_response,
             "paraphrase_prompt": para_prompt,
             "paraphrase_raw_response": para_raw_response,
             # Phase 2 parsed
+            "meaning": meaning,
             "paraphrase": paraphrase,
         })
 

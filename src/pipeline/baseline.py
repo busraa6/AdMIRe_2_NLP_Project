@@ -61,6 +61,54 @@ def rank_baseline_from_embeddings(
     return [item.candidates[i].name for i in order]
 
 
+def score_baseline_from_embeddings(
+    item: DataItem,
+    sentence_emb: torch.Tensor,
+    caption_embs: torch.Tensor,
+    image_embs: torch.Tensor,
+    compound_emb: torch.Tensor | None,
+    config: PipelineConfig,
+) -> list[dict[str, object]]:
+    """Return candidate-level baseline scores for one item."""
+    query_emb = compound_emb if config.baseline_query_mode == "compound" and compound_emb is not None else sentence_emb
+    alpha = config.alpha
+    fused = alpha * caption_embs + (1 - alpha) * image_embs
+    fused = torch.nn.functional.normalize(fused, dim=-1)
+    sims = torch.mv(fused, query_emb)
+    order = torch.argsort(sims, descending=True)
+    rank_map = {int(idx): rank for rank, idx in enumerate(order.tolist(), start=1)}
+
+    gold_rank_map = {}
+    gold_relevance_map = {}
+    if item.expected_order:
+        for gold_rank, name in enumerate(item.expected_order, start=1):
+            gold_rank_map[name] = gold_rank
+        for idx, name in enumerate(item.expected_order[:5]):
+            gold_relevance_map[name] = 3 if idx == 0 else 1 if idx == 1 else 0
+
+    rows = []
+    for idx, candidate in enumerate(item.candidates):
+        rows.append(
+            {
+                "compound": item.compound,
+                "sentence": item.sentence,
+                "language": item.language,
+                "split": item.split,
+                "sentence_type": item.sentence_type or "",
+                "query_mode": config.baseline_query_mode,
+                "alpha": alpha,
+                "candidate_name": candidate.name,
+                "candidate_caption": candidate.caption,
+                "score": float(sims[idx].item()),
+                "pred_rank": rank_map[idx],
+                "is_top1": 1 if rank_map[idx] == 1 else 0,
+                "gold_rank": gold_rank_map.get(candidate.name, ""),
+                "gold_relevance": gold_relevance_map.get(candidate.name, ""),
+            }
+        )
+    return rows
+
+
 def rank_baseline_batch(
     items: list[DataItem],
     sentence_embs: torch.Tensor,
@@ -86,3 +134,30 @@ def rank_baseline_batch(
             )
         )
     return predictions
+
+
+def score_baseline_batch(
+    items: list[DataItem],
+    sentence_embs: torch.Tensor,
+    caption_embs: torch.Tensor,
+    image_embs: torch.Tensor,
+    compound_embs: torch.Tensor | None,
+    config: PipelineConfig,
+) -> list[dict[str, object]]:
+    """Return candidate-level baseline scores for a full split."""
+    rows = []
+    compound_iter = compound_embs if compound_embs is not None else [None] * len(items)
+    for item, sentence_emb, item_caption_embs, item_image_embs, compound_emb in zip(
+        items, sentence_embs, caption_embs, image_embs, compound_iter
+    ):
+        rows.extend(
+            score_baseline_from_embeddings(
+                item,
+                sentence_emb.float(),
+                item_caption_embs.float(),
+                item_image_embs.float(),
+                compound_emb.float() if compound_emb is not None else None,
+                config,
+            )
+        )
+    return rows

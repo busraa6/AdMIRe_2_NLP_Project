@@ -26,9 +26,9 @@ class SigLIP2Encoder:
         dtype = dtype_map.get(self.config.dtype, torch.float16)
         self._model = AutoModel.from_pretrained(
             self.config.siglip_model,
-            torch_dtype=dtype,
-            device_map=self.config.device,
+            dtype=dtype,
         )
+        self._model.to(self.config.device)
         self._model.eval()
         self._processor = AutoProcessor.from_pretrained(self.config.siglip_model)
 
