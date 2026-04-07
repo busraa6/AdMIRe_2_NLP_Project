@@ -22,13 +22,10 @@ from src.pipeline.embedding_cache import (
 )
 from src.pipeline.context import generate_context
 from src.pipeline.sense import (
-    _BASELINE_SENSE_PROMPT,
-    _SENSE_DECISION_PROMPT,
-    _SENSE_SCAFFOLD_PROMPT,
-    _SENSE_SINGLE_STEP_PROMPT,
     classify_sense,
     classify_sense_baseline,
     classify_sense_single_step,
+    get_sense_prompt_schemas,
 )
 from tqdm import tqdm
 
@@ -64,9 +61,9 @@ def _load_or_generate_paraphrase_texts(
             continue
 
         if config.pipeline.sense_mode == "single_step":
-            sense = classify_sense_single_step(item.compound, item.sentence, llm)
+            sense = classify_sense_single_step(item.compound, item.sentence, llm, item.language)
         else:
-            sense = classify_sense(item.compound, item.sentence, llm)
+            sense = classify_sense(item.compound, item.sentence, llm, item.language)
         context_texts.append(
             generate_context(
                 item.compound,
@@ -74,6 +71,7 @@ def _load_or_generate_paraphrase_texts(
                 sense,
                 llm,
                 config.pipeline.paraphrase_mode,
+                item.language,
             )
         )
     return context_texts, "precomputed" if precomputed is not None else "llm"
@@ -526,20 +524,6 @@ Advanced mode: `{sense_mode}`
 | idiomatic | {advanced_metrics["tp_idiomatic"]} | {advanced_metrics["fn_literal"]} |
 | literal | {advanced_metrics["fp_idiomatic"]} | {advanced_metrics["tn_literal"]} |
 """
-
-
-def _sense_prompt_schemas(sense_mode: str) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "baseline": _BASELINE_SENSE_PROMPT,
-    }
-    if sense_mode == "single_step":
-        payload["advanced"] = _SENSE_SINGLE_STEP_PROMPT
-    else:
-        payload["advanced_scaffold"] = _SENSE_SCAFFOLD_PROMPT
-        payload["advanced_decision"] = _SENSE_DECISION_PROMPT
-    return payload
-
-
 def cmd_evaluate_sense(args):
     """Evaluate sense classification prompts against gold sentence_type."""
     config = Config.from_yaml(args.config)
@@ -556,17 +540,17 @@ def cmd_evaluate_sense(args):
     advanced_preds = []
 
     for item in tqdm(labeled_items, desc=f"Sense eval {args.language}/{args.split}"):
-        baseline_preds.append(classify_sense_baseline(item.compound, item.sentence, llm))
+        baseline_preds.append(classify_sense_baseline(item.compound, item.sentence, llm, item.language))
         if args.sense_mode == "single_step":
             advanced_preds.append(
-                classify_sense_single_step(item.compound, item.sentence, llm).sense
+                classify_sense_single_step(item.compound, item.sentence, llm, item.language).sense
             )
         else:
-            advanced_preds.append(classify_sense(item.compound, item.sentence, llm).sense)
+            advanced_preds.append(classify_sense(item.compound, item.sentence, llm, item.language).sense)
 
     baseline_metrics = _sense_metrics(baseline_preds, golds)
     advanced_metrics = _sense_metrics(advanced_preds, golds)
-    prompt_schemas = _sense_prompt_schemas(args.sense_mode)
+    prompt_schemas = get_sense_prompt_schemas(args.language, args.sense_mode)
 
     _print_sense_metrics("Baseline Prompt", baseline_metrics)
     advanced_title = (

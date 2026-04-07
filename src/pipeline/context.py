@@ -13,7 +13,7 @@ def _sentence_with_blank(sentence: str, compound: str) -> str:
     return sentence
 
 
-_MEANING_PROMPT = """You are an expert linguist.
+_MEANING_PROMPT_EN = """You are an expert linguist.
 
 Fill in the blank with a short, literal, non-figurative phrase that best completes the sentence.
 
@@ -22,7 +22,16 @@ Fill in the blank with a short, literal, non-figurative phrase that best complet
 Return JSON with key "meaning" containing only the short phrase that fills the blank, not the full sentence."""
 
 
-_SINGLE_STEP_PARAPHRASE_PROMPT = """You are an expert linguist.
+_MEANING_PROMPT_PT = """Você é um linguista especialista.
+
+Preencha a lacuna com uma frase curta, literal e não figurativa que melhor complete a frase.
+
+"{blanked_sentence}"
+
+Retorne JSON com a chave "meaning" contendo apenas a frase curta que preenche a lacuna, e não a frase completa."""
+
+
+_SINGLE_STEP_PARAPHRASE_PROMPT_EN = """You are an expert linguist.
 
 "{sentence}"
 
@@ -31,7 +40,16 @@ Rewrite the full sentence by replacing the expression "{compound}" with a litera
 Return JSON with key "paraphrase" containing the rewritten sentence."""
 
 
-_PARAPHRASE_PROMPT = """You are an expert linguist.
+_SINGLE_STEP_PARAPHRASE_PROMPT_PT = """Você é um linguista especialista.
+
+"{sentence}"
+
+Reescreva a frase completa substituindo a expressão "{compound}" por uma descrição literal e não figurativa do seu significado no contexto. Seja conciso.
+
+Retorne JSON com a chave "paraphrase" contendo a frase reescrita."""
+
+
+_PARAPHRASE_PROMPT_EN = """You are an expert linguist.
 
 "{sentence}"
 
@@ -43,12 +61,40 @@ Rewrite the full sentence by replacing the expression "{compound}" with that lit
 Return JSON with key "paraphrase" containing the rewritten sentence."""
 
 
+_PARAPHRASE_PROMPT_PT = """Você é um linguista especialista.
+
+"{sentence}"
+
+Use este significado da expressão:
+{compound} = {meaning}
+
+Reescreva a frase completa substituindo a expressão "{compound}" por esse significado literal e não figurativo. Seja conciso.
+
+Retorne JSON com a chave "paraphrase" contendo a frase reescrita."""
+
+
+def _prompt_language(language: str) -> str:
+    return "PT" if language.upper() == "PT" else "EN"
+
+
+def get_context_prompt_schemas(language: str, paraphrase_mode: str) -> dict[str, str]:
+    lang = _prompt_language(language)
+    meaning_prompt = _MEANING_PROMPT_PT if lang == "PT" else _MEANING_PROMPT_EN
+    single_prompt = _SINGLE_STEP_PARAPHRASE_PROMPT_PT if lang == "PT" else _SINGLE_STEP_PARAPHRASE_PROMPT_EN
+    two_step_prompt = _PARAPHRASE_PROMPT_PT if lang == "PT" else _PARAPHRASE_PROMPT_EN
+    payload = {"single_step": single_prompt, "two_step": two_step_prompt}
+    if paraphrase_mode == "two_step":
+        payload["meaning"] = meaning_prompt
+    return payload
+
+
 def generate_context(
     compound: str,
     sentence: str,
     sense: SenseAnalysis,
     llm: LLMClient,
     paraphrase_mode: str = "two_step",
+    language: str = "EN",
 ) -> str:
     """Generate contextual text representation.
 
@@ -58,21 +104,23 @@ def generate_context(
     if sense.sense == "literal":
         return sentence
 
+    schemas = get_context_prompt_schemas(language, paraphrase_mode)
+
     if paraphrase_mode == "single_step":
-        paraphrase_prompt = _SINGLE_STEP_PARAPHRASE_PROMPT.format(
+        paraphrase_prompt = schemas["single_step"].format(
             compound=compound,
             sentence=sentence,
         )
         result = llm.generate_json(paraphrase_prompt, cache_name="paraphrase_single_step")
         return result.get("paraphrase", sentence)
 
-    meaning_prompt = _MEANING_PROMPT.format(
+    meaning_prompt = schemas["meaning"].format(
         blanked_sentence=_sentence_with_blank(sentence, compound),
     )
     meaning_result = llm.generate_json(meaning_prompt, cache_name="paraphrase_meaning")
     meaning = str(meaning_result.get("meaning", "")).strip() or compound
 
-    paraphrase_prompt = _PARAPHRASE_PROMPT.format(
+    paraphrase_prompt = schemas["two_step"].format(
         compound=compound,
         sentence=sentence,
         meaning=meaning,

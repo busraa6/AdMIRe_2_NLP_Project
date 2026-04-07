@@ -13,6 +13,7 @@ The repository implements a system for AdMIRe 2 Subtask A:
 
 The project currently supports:
 - a SigLIP baseline
+- a paraphrase-conditioned SigLIP baseline
 - a multi-phase pipeline with LLM-assisted sense analysis
 - evaluation on labeled EN/PT splits
 - submission generation for multilingual test sets
@@ -98,6 +99,9 @@ There are two main execution modes:
 - `src/pipeline/embedding_cache.py`
   Split-level SigLIP cache used mainly by baseline experiments.
 
+- `scripts/summarize_baseline_outputs.py`
+  Generates CSV/Markdown summary tables from baseline score TSVs in `outputs/`.
+
 ### Evaluation
 
 - `src/evaluation/metrics.py`
@@ -116,6 +120,7 @@ Defined in `main.py`:
 - `ablation`
 - `precompute`
 - `cache-embeddings`
+- `cache-paraphrase-embeddings`
 - `submit`
 
 ## 5. Data Model
@@ -192,6 +197,9 @@ score = cosine(query_emb, candidate_emb)
 - `baseline_query_mode`
   - `sentence`
   - `compound`
+  - `paraphrase`
+
+When `baseline_query_mode=paraphrase`, the query text is an LLM-generated paraphrased sentence rather than the raw sentence or the compound alone.
 
 ### Current experimental observation
 
@@ -243,13 +251,26 @@ Configured via:
 - `pipeline.sense_mode`
 - or CLI flags where available
 
+Prompt instructions are now language-aware:
+- English items use English prompts
+- Portuguese items use Portuguese prompts
+
 ## 9. Context / Paraphrase Phase
 
 Implemented in `src/pipeline/context.py`.
 
 Logic:
-- if predicted sense is `literal`, return the `compound`
+- if predicted sense is `literal`, keep the original sentence
 - if predicted sense is `idiomatic`, ask the LLM for a non-figurative paraphrase of the sentence
+
+Paraphrase modes:
+
+### `single_step`
+- directly rewrite the sentence in one call
+
+### `two_step`
+- first fill a blanked version of the sentence with a short literal phrase
+- then rewrite the full sentence using that extracted meaning
 
 This output becomes the figurative-side anchor text for axis construction.
 
@@ -395,6 +416,13 @@ Files:
 
 This is used mainly for baseline experiments and reduces repeated SigLIP work.
 
+There is also a separate paraphrase-query cache:
+- `.paraphrase_embedding_cache/<model_slug>/<language>_<split>/`
+
+Files:
+- `paraphrase.pt`
+- `paraphrase_meta.json`
+
 Important:
 - earlier versions used a per-entry file cache and produced huge caches
 - that logic was removed
@@ -439,9 +467,12 @@ If running on Colab:
 Recent work added:
 - sense evaluation command
 - prompt variants (`baseline`, `single_step`, `two_step`)
-- baseline `query-mode sentence|compound`
+- baseline `query-mode sentence|compound|paraphrase`
+- paraphrase `single_step|two_step`
+- `cache-paraphrase-embeddings`
 - stronger LLM caching/logging
 - split-level SigLIP cache cleanup
+- baseline summary/report script
 
 So if continuing from this codebase, likely next experiments are:
 - `evaluate-sense` on `EN/dev` and `PT/dev`
@@ -468,6 +499,13 @@ Baseline query comparison:
 ```bash
 uv run python main.py baseline --language EN --split dev --alpha 0 --query-mode sentence
 uv run python main.py baseline --language EN --split dev --alpha 0 --query-mode compound
+uv run python main.py baseline --language EN --split dev --alpha 0 --query-mode paraphrase --sense-mode single_step --paraphrase-mode single_step --precomputed llm_outputs/EN_dev_para1.tsv
+```
+
+Paraphrase cache warmup:
+
+```bash
+uv run python main.py cache-paraphrase-embeddings --language EN --split dev --sense-mode single_step --paraphrase-mode two_step --precomputed llm_outputs/EN_dev_para2.tsv
 ```
 
 Full pipeline:

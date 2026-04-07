@@ -17,10 +17,15 @@ See also:
 Implemented:
 - SigLIP2 baseline with image+caption fusion
 - Split-level SigLIP embedding cache
+- Separate paraphrase-query SigLIP embedding cache
 - LLM sense classification evaluation
 - Two advanced sense modes:
   - `single_step`
   - `two_step`
+- Two paraphrase modes:
+  - `single_step`
+  - `two_step`
+- Paraphrase-conditioned baseline query mode
 - Full pipeline phases 0–5
 - Submission generation for multilingual test languages
 
@@ -151,11 +156,15 @@ You can also switch the baseline query text:
 ```bash
 uv run python main.py baseline --language EN --split dev --alpha 0 --query-mode sentence
 uv run python main.py baseline --language EN --split dev --alpha 0 --query-mode compound
+uv run python main.py baseline --language EN --split dev --alpha 0 --query-mode paraphrase --sense-mode single_step --paraphrase-mode two_step --precomputed llm_outputs/EN_dev.tsv
 ```
 
 Meaning of `query-mode`:
 - `sentence` = use full context sentence as the query text
 - `compound` = use only the PIE string as the query text
+- `paraphrase` = use the LLM-generated paraphrased sentence as the query text
+
+Baseline `--output` now writes a candidate-level score TSV, not a submission-style ranking file.
 
 ### 3. Sense Classification Evaluation
 
@@ -201,7 +210,22 @@ uv run python main.py ablation --language EN --split dev --sense-mode two_step
 uv run python main.py precompute --language EN --split dev --output llm_outputs/EN_dev.tsv
 ```
 
-### 7. Generate Submissions
+Paraphrase mode can also be selected explicitly:
+
+```bash
+uv run python main.py precompute --language EN --split dev --paraphrase-mode single_step --output llm_outputs/EN_dev_para1.tsv
+uv run python main.py precompute --language EN --split dev --paraphrase-mode two_step --output llm_outputs/EN_dev_para2.tsv
+```
+
+### 7. Warm Paraphrase Query Cache
+
+```bash
+uv run python main.py cache-paraphrase-embeddings --language EN --split dev --sense-mode single_step --paraphrase-mode two_step --precomputed llm_outputs/EN_dev_para2.tsv
+```
+
+This writes paraphrase-query caches under `.paraphrase_embedding_cache/`.
+
+### 8. Generate Submissions
 
 ```bash
 uv run python main.py submit --ablation full --sense-mode two_step --output-dir submissions/
@@ -225,6 +249,10 @@ The cache stores:
 
 This is meant to prevent repeated API spending during prompt experiments.
 
+Prompts are language-aware:
+- EN examples use English prompt instructions
+- PT examples use Portuguese prompt instructions
+
 ## Prompt Variants
 
 ### Sense Baseline Prompt
@@ -245,6 +273,26 @@ One call that asks for:
 Two calls:
 1. literal/figurative scaffold
 2. final `sense` decision using that scaffold
+
+### Paraphrase Modes
+
+- `single_step` = directly rewrite the sentence non-figuratively
+- `two_step` = first fill a blank with the literal meaning, then rewrite the sentence using that meaning
+
+Literal sentences are not paraphrased; the original sentence is kept as-is.
+
+## Reporting Helpers
+
+Baseline score TSVs can be summarized into report-ready Markdown/CSV with:
+
+```bash
+python scripts/summarize_baseline_outputs.py
+```
+
+This produces:
+- `outputs/baseline_summary.csv`
+- `outputs/baseline_summary.md`
+- `outputs/report_baseline_table.md`
 
 ## Recommended Workflow
 

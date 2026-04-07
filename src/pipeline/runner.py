@@ -50,11 +50,11 @@ class PipelineRunner:
             context_text = cached["paraphrase"]
         else:
             if pcfg.sense_mode == "single_step":
-                sense = classify_sense_single_step(item.compound, item.sentence, self.llm)
+                sense = classify_sense_single_step(item.compound, item.sentence, self.llm, item.language)
             else:
-                sense = classify_sense(item.compound, item.sentence, self.llm)
+                sense = classify_sense(item.compound, item.sentence, self.llm, item.language)
             context_text = generate_context(
-                item.compound, item.sentence, sense, self.llm, pcfg.paraphrase_mode
+                item.compound, item.sentence, sense, self.llm, pcfg.paraphrase_mode, item.language
             )
 
         # Phase 3: Semantic axis

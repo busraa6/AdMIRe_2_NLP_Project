@@ -11,15 +11,12 @@ from tqdm import tqdm
 from src.data.loader import DataItem
 from src.models.llm import LLMClient
 from src.pipeline.sense import (
-    _SENSE_DECISION_PROMPT,
-    _SENSE_SCAFFOLD_PROMPT,
     SenseAnalysis,
+    get_sense_prompt_schemas,
     normalize_sense_label,
 )
 from src.pipeline.context import (
-    _MEANING_PROMPT,
-    _PARAPHRASE_PROMPT,
-    _SINGLE_STEP_PARAPHRASE_PROMPT,
+    get_context_prompt_schemas,
     _sentence_with_blank,
 )
 
@@ -34,14 +31,13 @@ def precompute_llm_outputs(
     rows = []
     for item in tqdm(items, desc=desc):
         # Phase 1: Sense classification
-        scaffold_prompt = _SENSE_SCAFFOLD_PROMPT.format(
-            compound=item.compound, sentence=item.sentence
-        )
+        sense_schemas = get_sense_prompt_schemas(item.language, "two_step")
+        scaffold_prompt = sense_schemas["advanced_scaffold"].format(compound=item.compound, sentence=item.sentence)
         scaffold_raw = llm.generate_json(scaffold_prompt, cache_name="sense_scaffold")
         literal_exemplars = scaffold_raw.get("literal_exemplars", [])
         literal_cues = scaffold_raw.get("literal_cues", [])
         figurative_cues = scaffold_raw.get("figurative_cues", [])
-        decision_prompt = _SENSE_DECISION_PROMPT.format(
+        decision_prompt = sense_schemas["advanced_decision"].format(
             compound=item.compound,
             sentence=item.sentence,
             literal_exemplars="\n".join(f"- {x}" for x in literal_exemplars) or "-",
@@ -57,6 +53,7 @@ def precompute_llm_outputs(
         )
 
         # Phase 2: Paraphrase
+        context_schemas = get_context_prompt_schemas(item.language, paraphrase_mode)
         if sense.sense == "literal":
             meaning_prompt = ""
             meaning_raw_response = ""
@@ -68,7 +65,7 @@ def precompute_llm_outputs(
             meaning_prompt = ""
             meaning_raw_response = ""
             meaning = ""
-            para_prompt = _SINGLE_STEP_PARAPHRASE_PROMPT.format(
+            para_prompt = context_schemas["single_step"].format(
                 compound=item.compound,
                 sentence=item.sentence,
             )
@@ -76,13 +73,13 @@ def precompute_llm_outputs(
             para_raw_response = json.dumps(para_raw)
             paraphrase = para_raw.get("paraphrase", item.sentence)
         else:
-            meaning_prompt = _MEANING_PROMPT.format(
+            meaning_prompt = context_schemas["meaning"].format(
                 blanked_sentence=_sentence_with_blank(item.sentence, item.compound),
             )
             meaning_raw = llm.generate_json(meaning_prompt, cache_name="paraphrase_meaning")
             meaning_raw_response = json.dumps(meaning_raw)
             meaning = str(meaning_raw.get("meaning", "")).strip() or item.compound
-            para_prompt = _PARAPHRASE_PROMPT.format(
+            para_prompt = context_schemas["two_step"].format(
                 compound=item.compound,
                 sentence=item.sentence,
                 meaning=meaning,
