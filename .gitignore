@@ -18,3 +18,9 @@ Sample Data.zip
 
 # Submission outputs
 submissions/
+
+data.zip
+.embedding_cache/
+.embedding_cache0/
+
+embedding_cache.zip

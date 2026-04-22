@@ -1,0 +1,26 @@
+{
+  "language": "PT",
+  "split": "train",
+  "sense_mode": "two_step",
+  "prompt_schemas": {
+    "baseline": "Voc\u00ea \u00e9 um linguista especialista classificando uma express\u00e3o potencialmente idiom\u00e1tica em contexto.\n\nExpress\u00e3o: \"{compound}\"\nFrase de contexto: \"{sentence}\"\n\nA express\u00e3o est\u00e1 sendo usada de forma idiom\u00e1tica ou literal nesta frase?\n\nRetorne JSON com apenas uma chave:\n{{\"sense\": \"idiomatic\" or \"literal\"}}",
+    "advanced_scaffold": "Voc\u00ea \u00e9 um linguista especialista analisando express\u00f5es potencialmente idiom\u00e1ticas (PIEs).\n\nExpress\u00e3o: \"{compound}\"\nFrase de contexto: \"{sentence}\"\n\nAntes de decidir se o uso \u00e9 literal ou idiom\u00e1tico, primeiro analise as duas interpreta\u00e7\u00f5es.\n\nRetorne JSON com as chaves:\n- \"literal_exemplars\": 3-4 frases curtas mostrando o significado LITERAL de \"{compound}\".\n- \"literal_cues\": 2-3 descri\u00e7\u00f5es visuais do que apareceria em uma imagem retratando o significado LITERAL.\n- \"figurative_cues\": 2-3 descri\u00e7\u00f5es visuais do que apareceria em uma imagem retratando o significado FIGURATIVO/IDIOM\u00c1TICO.\n\nAinda n\u00e3o decida o sentido final.",
+    "advanced_decision": "Voc\u00ea \u00e9 um linguista especialista decidindo se uma express\u00e3o potencialmente idiom\u00e1tica est\u00e1 sendo usada de forma literal ou idiom\u00e1tica no contexto.\n\nExpress\u00e3o: \"{compound}\"\nFrase de contexto: \"{sentence}\"\n\nExemplos literais:\n{literal_exemplars}\n\nPistas visuais literais:\n{literal_cues}\n\nPistas visuais figurativas:\n{figurative_cues}\n\nAgora decida o r\u00f3tulo final.\n\nRetorne JSON com apenas uma chave:\n{{\"sense\": \"idiomatic\" or \"literal\"}}"
+  },
+  "baseline": {
+    "accuracy": 0.6875,
+    "n_items": 32,
+    "tp_idiomatic": 4,
+    "tn_literal": 18,
+    "fp_idiomatic": 1,
+    "fn_literal": 9
+  },
+  "advanced": {
+    "accuracy": 0.625,
+    "n_items": 32,
+    "tp_idiomatic": 5,
+    "tn_literal": 15,
+    "fp_idiomatic": 4,
+    "fn_literal": 8
+  }
+}
