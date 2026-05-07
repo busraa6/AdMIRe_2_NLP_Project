@@ -129,7 +129,7 @@ class PipelineRunner:
         # Phase 3: Semantic axis (also returns anchor pool when anchor_max is in play)
         need_anchors = (
             pcfg.use_distractor_detection
-            and getattr(pcfg, "distractor_mode", "axis_residual") == "anchor_max"
+            and getattr(pcfg, "distractor_mode", "axis_residual") in ("anchor_max", "anchor_mean")
         )
         if need_anchors:
             v_lit, v_fig, u, anchor_embs = build_semantic_axis(
