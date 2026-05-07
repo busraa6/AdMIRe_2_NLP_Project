@@ -13,7 +13,13 @@ from src.evaluation.metrics import evaluate_predictions, ndcg_at_5, top1_accurac
 from src.models.llm import LLMClient
 from src.pipeline.runner import PipelineRunner
 from src.pipeline.precompute import load_llm_outputs, precompute_llm_outputs, save_llm_outputs
+from src.pipeline.axis import build_semantic_axis
 from src.pipeline.baseline import rank_baseline_batch, score_baseline_batch
+from src.pipeline.projection import (
+    compute_projection_state,
+    pick_distractor_axis_residual_pairwise,
+)
+from src.pipeline.ranking import rank_by_projection
 from src.pipeline.embedding_cache import (
     get_paraphrase_cache_dir,
     get_split_cache_dir,
@@ -448,6 +454,89 @@ def cmd_precompute(args):
     print(f"\nSaved to {out}")
     print(f"Columns: {list(df.columns)}")
     print(df[["compound", "sense", "paraphrase"]].to_string(index=False))
+
+
+def cmd_sweep_beta(args):
+    """Sweep β values fast: build per-item axis state once, re-apply each β.
+
+    Encodes each item's axis components a single time (the expensive step),
+    then iterates β values on the cached state. ~10s vs ~5min for the
+    equivalent loop of full ablations.
+    """
+    config = Config.from_yaml(args.config)
+    _apply_model_overrides(args, config)
+    pool = getattr(args, "pool", None)
+    if pool:
+        items = load_pool(pool, config.data)
+        source_label = f"pool:{pool}"
+    else:
+        items = load_data(args.language, args.split, config.data)
+        source_label = f"{args.language}/{args.split}"
+    items_with_gold = [it for it in items if it.expected_order]
+    if not items_with_gold:
+        print("No gold labels — cannot evaluate sweep.")
+        return
+    print(f"Loaded {len(items_with_gold)} labeled items for {source_label}")
+
+    # Use axis_distractor as the base config (α=0, axis on, distractor on)
+    config.pipeline = ABLATION_CONFIGS["axis_distractor"]
+
+    pre_path = Path(args.precomputed) if args.precomputed else None
+    runner = PipelineRunner(config, precomputed_path=pre_path)
+    runner._warm_split_cache(items_with_gold, pool_label=pool)
+
+    # ---- Per-item state precompute (β-independent) ----
+    print("Precomputing β-independent axis state...")
+    states: list[dict] = []
+    for item in tqdm(items_with_gold, desc="axis state"):
+        sense, paraphrase = runner._resolve_sense_and_paraphrase(item)
+        compound_emb, caption_embs, image_embs = runner._cache_slices(item)
+        v_lit, _, u = build_semantic_axis(
+            item.compound, paraphrase, sense, runner.encoder,
+            compound_emb=compound_emb,
+        )
+        state = compute_projection_state(
+            item, runner.encoder, v_lit, u, alpha=0.0,
+            caption_embs=caption_embs, image_embs=image_embs,
+        )
+        state["sense"] = sense
+        state["item"] = item
+        # Gold distractor for the oracle column
+        state["gold_distractor_idx"] = next(
+            (i for i, c in enumerate(item.candidates) if c.name == item.expected_order[-1]),
+            None,
+        )
+        states.append(state)
+
+    # ---- Sweep β ----
+    betas = [float(b) for b in args.betas.split(",")]
+    print(f"\nSweeping β over {betas}")
+
+    rows = []
+    for beta in betas:
+        preds_pred = []
+        preds_oracle = []
+        correct_distractor = 0
+        for st in states:
+            pred_idx = pick_distractor_axis_residual_pairwise(st, beta)
+            if pred_idx == st["gold_distractor_idx"]:
+                correct_distractor += 1
+            preds_pred.append(rank_by_projection(st["item"], st["projections"], st["sense"], pred_idx))
+            preds_oracle.append(rank_by_projection(st["item"], st["projections"], st["sense"], st["gold_distractor_idx"]))
+        golds = [st["item"].expected_order for st in states]
+        m_pred = evaluate_predictions(preds_pred, golds)
+        m_oracle = evaluate_predictions(preds_oracle, golds)
+        dist_acc = correct_distractor / len(states)
+        rows.append((beta, m_pred, m_oracle, dist_acc))
+
+    # ---- Print summary ----
+    print(f"\n{'β':>6}  {'nDCG':>8}  {'Top1':>8}  {'DistAcc':>8}    {'oracle nDCG':>11}  {'oracle Top1':>11}")
+    print("-" * 70)
+    for beta, mp, mo, da in rows:
+        print(
+            f"{beta:>6.2f}  {mp['ndcg_at_5']:>8.4f}  {mp['top1_accuracy']:>8.4f}  {da:>8.4f}    "
+            f"{mo['ndcg_at_5']:>11.4f}  {mo['top1_accuracy']:>11.4f}"
+        )
 
 
 def cmd_submit(args):
@@ -905,6 +994,17 @@ def main():
     p.add_argument("--paraphrase-mode", choices=["single_step", "two_step"], help="Paraphrase generation mode")
     p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV")
     p.set_defaults(func=cmd_ablation)
+
+    # sweep-beta — fast β sweep with shared per-item state
+    p = subparsers.add_parser("sweep-beta", help="Fast β sweep on axis_distractor (reuses per-item axis state)")
+    p.add_argument("--language", default="EN")
+    p.add_argument("--split", default="dev")
+    p.add_argument("--pool", choices=sorted(POOLS), help="Use a named EN+PT pool (overrides --language/--split)")
+    p.add_argument("--config", default="config.yaml")
+    p.add_argument("--betas", default="0.0,0.25,0.5,0.75,1.0", help="Comma-separated β values to sweep")
+    p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
+    p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV")
+    p.set_defaults(func=cmd_sweep_beta)
 
     # precompute
     p = subparsers.add_parser("precompute", help="Precompute LLM outputs (Phases 1-2) to TSV")
