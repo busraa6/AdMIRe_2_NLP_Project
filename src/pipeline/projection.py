@@ -69,19 +69,6 @@ def pick_distractor_anchor_max(image_embs: torch.Tensor, anchor_embs: torch.Tens
     return int(d.argmax())
 
 
-def pick_distractor_anchor_mean(image_embs: torch.Tensor, anchor_embs: torch.Tensor) -> int:
-    """Distractor = candidate with the lowest *mean* anchor cosine similarity.
-
-    Penalizes candidates that don't match the anchor cloud on average, rather
-    than just on a single best match. May over-penalize correct candidates
-    that only match their own sense's anchors.
-    """
-    sims = image_embs @ anchor_embs.T          # (5, K)
-    mean_sim = sims.mean(dim=1)                # (5,)
-    d = 1.0 - mean_sim
-    return int(d.argmax())
-
-
 def compute_projections(
     item: DataItem,
     encoder: SigLIP2Encoder,
@@ -114,12 +101,11 @@ def compute_projections(
     distractor_idx: int | None = None
     if config.use_distractor_detection:
         mode = getattr(config, "distractor_mode", "axis_residual")
-        if mode in ("anchor_max", "anchor_mean"):
+        if mode == "anchor_max":
             if anchor_embs is None:
-                raise ValueError(f"distractor_mode='{mode}' requires anchor_embs")
+                raise ValueError("distractor_mode='anchor_max' requires anchor_embs")
             cand_embs = image_embs if image_embs is not None else state["fused"]
-            picker = pick_distractor_anchor_max if mode == "anchor_max" else pick_distractor_anchor_mean
-            distractor_idx = picker(cand_embs, anchor_embs)
+            distractor_idx = pick_distractor_anchor_max(cand_embs, anchor_embs)
         else:  # "axis_residual"
             distractor_idx = pick_distractor_axis_residual_pairwise(state, config.beta)
 
