@@ -114,6 +114,14 @@ ABLATION_CONFIGS = {
         use_llm_refinement=False,
         distractor_mode="anchor_max",
     ),
+    # Same as above but mean instead of max — penalizes by average anchor sim.
+    "axis_distractor_anchor_mean": PipelineConfig(
+        alpha=0.0,
+        use_semantic_axis=True,
+        use_distractor_detection=True,
+        use_llm_refinement=False,
+        distractor_mode="anchor_mean",
+    ),
     # Phases 0-5: + LLM refinement on the top cluster.
     "full": PipelineConfig(
         alpha=0.0,
