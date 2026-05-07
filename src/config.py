@@ -60,6 +60,10 @@ class PipelineConfig:
     use_semantic_axis: bool = True
     use_distractor_detection: bool = True
     use_llm_refinement: bool = True
+    # When True and gold rank-5 is available, force the distractor to the gold
+    # rank-5 candidate (oracle / upper bound). Used to isolate whether Phase 4
+    # detection accuracy is the bottleneck vs the axis ranking itself.
+    oracle_distractor: bool = False
 
 
 ABLATION_CONFIGS = {
@@ -100,6 +104,22 @@ ABLATION_CONFIGS = {
         use_semantic_axis=True,
         use_distractor_detection=True,
         use_llm_refinement=True,
+    ),
+    # Oracle: distractor forced to gold rank-5. Upper bound for axis_distractor.
+    "axis_distractor_oracle": PipelineConfig(
+        alpha=0.0,
+        use_semantic_axis=True,
+        use_distractor_detection=True,
+        use_llm_refinement=False,
+        oracle_distractor=True,
+    ),
+    # Oracle: distractor forced to gold rank-5 + LLM refinement. Upper bound for full.
+    "full_oracle": PipelineConfig(
+        alpha=0.0,
+        use_semantic_axis=True,
+        use_distractor_detection=True,
+        use_llm_refinement=True,
+        oracle_distractor=True,
     ),
 }
 

@@ -139,6 +139,15 @@ class PipelineRunner:
             image_embs=image_embs,
         )
 
+        # Oracle override: if requested and gold is available, force the
+        # distractor to be the gold rank-5 candidate.
+        if pcfg.oracle_distractor and item.expected_order:
+            gold_distractor_name = item.expected_order[-1]
+            for i, cand in enumerate(item.candidates):
+                if cand.name == gold_distractor_name:
+                    distractor_idx = i
+                    break
+
         # Phase 5: Ranking
         if pcfg.use_llm_refinement:
             return rank_with_clustering(
