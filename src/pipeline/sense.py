@@ -110,9 +110,7 @@ _BASELINE_SENSE_PROMPT_EN = """You are an expert linguist classifying a potentia
 Expression: "{compound}"
 Context sentence: "{sentence}"
 
-{definitions}
-
-Does the speaker use the CONVENTIONAL fixed meaning of "{compound}" (label "idiomatic"), or use it in some other way (label "literal")?
+Is the expression used idiomatically or literally in this sentence?
 
 Return JSON with one key only:
 {{"sense": "idiomatic" or "literal"}}"""
@@ -180,9 +178,7 @@ _BASELINE_SENSE_PROMPT_PT = """Você é um linguista especialista classificando 
 Expressão: "{compound}"
 Frase de contexto: "{sentence}"
 
-{definitions}
-
-O falante usa o sentido CONVENCIONAL fixo de "{compound}" (rótulo "idiomatic") ou o usa de outra forma (rótulo "literal")?
+A expressão está sendo usada de forma idiomática ou literal nesta frase?
 
 Retorne JSON com apenas uma chave:
 {{"sense": "idiomatic" or "literal"}}"""
@@ -197,9 +193,10 @@ def get_sense_prompt_schemas(language: str, sense_mode: str) -> dict[str, str]:
     defs = _SENSE_DEFINITIONS_PT if lang == "PT" else _SENSE_DEFINITIONS_EN
     # Pre-inject the {definitions} block; downstream callers only fill in
     # {compound}, {sentence}, and (for the decision step) the cue fields.
+    # Baseline kept intentionally minimal — used as the control prompt that
+    # the advanced (definition-aware) prompts are compared against.
     payload = {
-        "baseline": (_BASELINE_SENSE_PROMPT_PT if lang == "PT" else _BASELINE_SENSE_PROMPT_EN)
-            .replace("{definitions}", defs),
+        "baseline": _BASELINE_SENSE_PROMPT_PT if lang == "PT" else _BASELINE_SENSE_PROMPT_EN,
     }
     if sense_mode == "single_step":
         payload["advanced"] = (
