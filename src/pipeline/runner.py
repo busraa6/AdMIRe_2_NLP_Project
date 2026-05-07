@@ -126,17 +126,29 @@ class PipelineRunner:
 
         compound_emb, caption_embs, image_embs = self._cache_slices(item)
 
-        # Phase 3: Semantic axis
-        v_lit, v_fig, u = build_semantic_axis(
-            item.compound, context_text, sense, self.encoder,
-            compound_emb=compound_emb,
+        # Phase 3: Semantic axis (also returns anchor pool when anchor_max is in play)
+        need_anchors = (
+            pcfg.use_distractor_detection
+            and getattr(pcfg, "distractor_mode", "axis_residual") == "anchor_max"
         )
+        if need_anchors:
+            v_lit, v_fig, u, anchor_embs = build_semantic_axis(
+                item.compound, context_text, sense, self.encoder,
+                compound_emb=compound_emb, return_anchors=True,
+            )
+        else:
+            v_lit, v_fig, u = build_semantic_axis(
+                item.compound, context_text, sense, self.encoder,
+                compound_emb=compound_emb,
+            )
+            anchor_embs = None
 
         # Phase 4: Projection (+ optional distractor detection)
         fused, projections, distractor_idx = compute_projections(
             item, self.encoder, v_lit, u, pcfg,
             caption_embs=caption_embs,
             image_embs=image_embs,
+            anchor_embs=anchor_embs,
         )
 
         # Oracle override: if requested and gold is available, force the

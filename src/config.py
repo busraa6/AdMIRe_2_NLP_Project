@@ -61,6 +61,11 @@ class PipelineConfig:
     use_semantic_axis: bool = True
     use_distractor_detection: bool = True
     use_llm_refinement: bool = True
+    # Distractor scoring strategy for Phase 4:
+    #   "axis_residual" — d_i = β·r_i + (1-β)·m_i  (current default, β=1.0)
+    #   "anchor_max"    — d_i = 1 - max cos(image_i, anchor_k)  over the
+    #                     full LLM-anchor pool (compound + cues + paraphrase + exemplars)
+    distractor_mode: str = "axis_residual"
     # When True and gold rank-5 is available, force the distractor to the gold
     # rank-5 candidate (oracle / upper bound). Used to isolate whether Phase 4
     # detection accuracy is the bottleneck vs the axis ranking itself.
@@ -92,12 +97,22 @@ ABLATION_CONFIGS = {
         use_distractor_detection=False,
         use_llm_refinement=False,
     ),
-    # Phases 0-4: + Phase 4 distractor demoted to rank 5.
+    # Phases 0-4: + Phase 4 distractor (residual-only, β=1.0 default).
     "axis_distractor": PipelineConfig(
         alpha=0.0,
         use_semantic_axis=True,
         use_distractor_detection=True,
         use_llm_refinement=False,
+        distractor_mode="axis_residual",
+    ),
+    # Phases 0-4 with anchor-based distractor: d_i = 1 - max cos(image_i, anchor_k)
+    # over the full LLM anchor pool (compound + cues + paraphrase + exemplars).
+    "axis_distractor_anchor": PipelineConfig(
+        alpha=0.0,
+        use_semantic_axis=True,
+        use_distractor_detection=True,
+        use_llm_refinement=False,
+        distractor_mode="anchor_max",
     ),
     # Phases 0-5: + LLM refinement on the top cluster.
     "full": PipelineConfig(
