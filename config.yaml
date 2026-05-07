@@ -14,7 +14,7 @@ model:
 
 pipeline:
   alpha: 0.5
-  beta: 0.5
+  beta: 1.0
   baseline_query_mode: "sentence"
   sense_mode: "single_step"
   paraphrase_mode: "single_step"

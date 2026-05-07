@@ -53,7 +53,8 @@ class ModelConfig:
 @dataclass
 class PipelineConfig:
     alpha: float = 0.5  # caption vs image fusion weight
-    beta: float = 0.5  # residual vs pairwise distance for distractor
+    beta: float = 1.0  # distractor: weight on orthogonal residual (1.0 = residual only;
+                        # tune sweep showed pairwise-distance term hurts on Midjourney sets)
     baseline_query_mode: str = "sentence"
     sense_mode: str = "single_step"
     paraphrase_mode: str = "single_step"
