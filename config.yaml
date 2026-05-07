@@ -16,7 +16,8 @@ pipeline:
   alpha: 0.5
   beta: 0.5
   baseline_query_mode: "sentence"
-  sense_mode: "two_step"
+  sense_mode: "single_step"
+  paraphrase_mode: "single_step"
   use_semantic_axis: true
   use_distractor_detection: true
   use_llm_refinement: true

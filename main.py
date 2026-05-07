@@ -203,6 +203,10 @@ def cmd_run(args):
             config.pipeline.sense_mode = args.sense_mode
         if args.paraphrase_mode is not None:
             config.pipeline.paraphrase_mode = args.paraphrase_mode
+        if getattr(args, "alpha", None) is not None:
+            config.pipeline.alpha = args.alpha
+        if getattr(args, "beta", None) is not None:
+            config.pipeline.beta = args.beta
     else:
         print(f"Unknown config: {args.ablation}. Available: {list(ABLATION_CONFIGS)}")
         return
@@ -215,7 +219,7 @@ def cmd_run(args):
         items = load_data(args.language, args.split, config.data)
         source_label = f"{args.language}/{args.split}"
     print(f"Loaded {len(items)} items for {source_label}")
-    print(f"Config: {args.ablation}")
+    print(f"Config: {args.ablation}  α={config.pipeline.alpha}  β={config.pipeline.beta}")
 
     pre_path = Path(args.precomputed) if args.precomputed else None
     runner = PipelineRunner(config, precomputed_path=pre_path)
@@ -305,14 +309,21 @@ def cmd_ablation(args):
         return
 
     pre_path = Path(args.precomputed) if args.precomputed else None
+    alpha_override = getattr(args, "alpha", None)
+    beta_override = getattr(args, "beta", None)
     results = {}
     for name, pcfg in ABLATION_CONFIGS.items():
         config.pipeline = pcfg
+        if alpha_override is not None:
+            config.pipeline.alpha = alpha_override
+        if beta_override is not None:
+            config.pipeline.beta = beta_override
         runner = PipelineRunner(config, precomputed_path=pre_path)
         predictions = runner.run(items_with_gold, desc=name, pool_label=pool)
         metrics = evaluate_predictions(predictions, golds)
         results[name] = metrics
-        print(f"  {name}: nDCG@5={metrics['ndcg_at_5']:.4f}, Top-1={metrics['top1_accuracy']:.4f}")
+        print(f"  {name}: α={config.pipeline.alpha} β={config.pipeline.beta}  "
+              f"nDCG@5={metrics['ndcg_at_5']:.4f}, Top-1={metrics['top1_accuracy']:.4f}")
 
     print(f"\n{'Config':<20} {'nDCG@5':>8} {'Top-1':>8}")
     print("-" * 38)
@@ -645,6 +656,8 @@ def main():
     p.add_argument("--split", default="dev")
     p.add_argument("--pool", choices=sorted(POOLS), help="Use a named EN+PT pool (overrides --language/--split)")
     p.add_argument("--config", default="config.yaml")
+    p.add_argument("--alpha", type=float, help="Caption/image fusion weight (overrides ablation default)")
+    p.add_argument("--beta", type=float, help="Distractor score: residual vs pairwise weight")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
     p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
     p.add_argument("--paraphrase-mode", choices=["single_step", "two_step"], help="Paraphrase generation mode")
@@ -677,6 +690,8 @@ def main():
     p.add_argument("--split", default="dev")
     p.add_argument("--pool", choices=sorted(POOLS), help="Use a named EN+PT pool (overrides --language/--split)")
     p.add_argument("--config", default="config.yaml")
+    p.add_argument("--alpha", type=float, help="α override applied to non-baseline configs (image-only=0)")
+    p.add_argument("--beta", type=float, help="β override for distractor score (applied where Phase 4 runs)")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
     p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
     p.add_argument("--paraphrase-mode", choices=["single_step", "two_step"], help="Paraphrase generation mode")

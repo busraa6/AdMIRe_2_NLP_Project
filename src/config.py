@@ -55,30 +55,48 @@ class PipelineConfig:
     alpha: float = 0.5  # caption vs image fusion weight
     beta: float = 0.5  # residual vs pairwise distance for distractor
     baseline_query_mode: str = "sentence"
-    sense_mode: str = "two_step"
-    paraphrase_mode: str = "two_step"
+    sense_mode: str = "single_step"
+    paraphrase_mode: str = "single_step"
     use_semantic_axis: bool = True
     use_distractor_detection: bool = True
     use_llm_refinement: bool = True
 
 
 ABLATION_CONFIGS = {
+    # Phase 0, image-only: original sentence query, image embeddings only.
     "baseline": PipelineConfig(
+        alpha=0.0,
+        baseline_query_mode="sentence",
         use_semantic_axis=False,
         use_distractor_detection=False,
         use_llm_refinement=False,
     ),
+    # Phase 0, strong: paraphrase query (only when sense=idiomatic), image-only.
+    # This is the apples-to-apples baseline for the axis pipeline.
+    "baseline_paraphrase": PipelineConfig(
+        alpha=0.0,
+        baseline_query_mode="paraphrase",
+        use_semantic_axis=False,
+        use_distractor_detection=False,
+        use_llm_refinement=False,
+    ),
+    # Phases 0-3: build literal-figurative axis, rank by projection. α=0 (image-only).
     "axis_only": PipelineConfig(
+        alpha=0.0,
         use_semantic_axis=True,
         use_distractor_detection=False,
         use_llm_refinement=False,
     ),
+    # Phases 0-4: + Phase 4 distractor demoted to rank 5.
     "axis_distractor": PipelineConfig(
+        alpha=0.0,
         use_semantic_axis=True,
         use_distractor_detection=True,
         use_llm_refinement=False,
     ),
+    # Phases 0-5: + LLM refinement on the top cluster.
     "full": PipelineConfig(
+        alpha=0.0,
         use_semantic_axis=True,
         use_distractor_detection=True,
         use_llm_refinement=True,
