@@ -15,18 +15,14 @@ def _sentence_with_blank(sentence: str, compound: str) -> str:
 
 _MEANING_PROMPT_EN = """You are an expert linguist.
 
-Fill in the blank with a short, literal, non-figurative phrase that best completes the sentence.
-
-"{blanked_sentence}"
+In this sentence, "{blanked_sentence}" the blank stands for the conventional meaning of a multi-word expression. Fill in the blank with a short, plain phrase that captures that conventional meaning in context. The conventional referent may be abstract (e.g. "effort") or concrete (e.g. "ferris wheel", "voicemail").
 
 Return JSON with key "meaning" containing only the short phrase that fills the blank, not the full sentence."""
 
 
 _MEANING_PROMPT_PT = """Você é um linguista especialista.
 
-Preencha a lacuna com uma frase curta, literal e não figurativa que melhor complete a frase.
-
-"{blanked_sentence}"
+Nesta frase, "{blanked_sentence}" a lacuna representa o significado convencional de uma expressão multi-palavra. Preencha a lacuna com uma frase curta e direta que capture esse significado convencional no contexto. O referente convencional pode ser concreto (ex.: "roda-gigante de parque", "caixa postal") ou abstrato.
 
 Retorne JSON com a chave "meaning" contendo apenas a frase curta que preenche a lacuna, e não a frase completa."""
 
@@ -35,7 +31,7 @@ _SINGLE_STEP_PARAPHRASE_PROMPT_EN = """You are an expert linguist.
 
 "{sentence}"
 
-Rewrite the full sentence by replacing the expression "{compound}" with a literal, non-figurative description of its meaning in context. Keep it concise.
+Rewrite the full sentence by replacing the expression "{compound}" with a plain phrase that expresses its conventional meaning in this context. The conventional referent may be abstract (e.g. effort, easiness) or a concrete entity (e.g. ferris wheel, voicemail). Keep it concise.
 
 Return JSON with key "paraphrase" containing the rewritten sentence."""
 
@@ -44,7 +40,7 @@ _SINGLE_STEP_PARAPHRASE_PROMPT_PT = """Você é um linguista especialista.
 
 "{sentence}"
 
-Reescreva a frase completa substituindo a expressão "{compound}" por uma descrição literal e não figurativa do seu significado no contexto. Seja conciso.
+Reescreva a frase completa substituindo a expressão "{compound}" por uma frase direta que expresse seu significado convencional neste contexto. O referente convencional pode ser uma entidade concreta (ex.: roda-gigante de parque, caixa postal, pronto-socorro hospitalar) ou abstrato. Seja conciso.
 
 Retorne JSON com a chave "paraphrase" contendo a frase reescrita."""
 
@@ -53,10 +49,10 @@ _PARAPHRASE_PROMPT_EN = """You are an expert linguist.
 
 "{sentence}"
 
-Use this meaning of the expression:
+Use this conventional meaning of the expression:
 {compound} = {meaning}
 
-Rewrite the full sentence by replacing the expression "{compound}" with that literal, non-figurative meaning. Keep it concise.
+Rewrite the full sentence by replacing the expression "{compound}" with that conventional meaning. Keep it concise.
 
 Return JSON with key "paraphrase" containing the rewritten sentence."""
 
@@ -65,10 +61,10 @@ _PARAPHRASE_PROMPT_PT = """Você é um linguista especialista.
 
 "{sentence}"
 
-Use este significado da expressão:
+Use este significado convencional da expressão:
 {compound} = {meaning}
 
-Reescreva a frase completa substituindo a expressão "{compound}" por esse significado literal e não figurativo. Seja conciso.
+Reescreva a frase completa substituindo a expressão "{compound}" por esse significado convencional. Seja conciso.
 
 Retorne JSON com a chave "paraphrase" contendo a frase reescrita."""
 

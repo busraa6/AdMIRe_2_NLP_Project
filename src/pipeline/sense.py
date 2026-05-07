@@ -15,36 +15,75 @@ class SenseAnalysis:
     figurative_cues: list[str]  # visual cues for figurative meaning
 
 
+# --- Definition blocks (the dataset's labeling convention) -------------------
+#
+# This dataset uses a specific convention that differs from the LLM's default
+# notion of "idiomatic = figurative":
+#   - "idiomatic"  → the expression denotes its CONVENTIONAL FIXED meaning,
+#                    the sense native speakers learn for the multi-word phrase
+#                    as a unit. This referent may be CONCRETE (ferris wheel,
+#                    voicemail, hedge) or ABSTRACT (effort, easiness).
+#   - "literal"    → the expression is NOT used in its conventional fixed sense.
+#                    Either the words are interpreted compositionally, or the
+#                    phrase is metaphorically extended to a different referent.
+
+_SENSE_DEFINITIONS_EN = """Definitions for this task:
+
+- "idiomatic": the expression is used in its CONVENTIONAL fixed meaning — the sense English speakers automatically attach to the multi-word phrase. The conventional referent may be ABSTRACT (e.g. "elbow grease" = effort, "piece of cake" = something easy) or CONCRETE (e.g. "flower child" = a hippie, "silver bullet" = a single decisive solution, "rat race" = exhausting routine).
+
+- "literal": the expression is NOT used in its conventional fixed sense. Either the component words are interpreted individually, OR the phrase is metaphorically extended to a different referent.
+  Examples: "elbow grease" describing actual grease near someone's elbow; "piece of cake" describing an actual slice of cake; "flower child" describing a child holding flowers; "silver bullet" describing a literal silver-colored bullet.
+
+Both readings can describe physical scenes. The decisive question is: does the speaker mean the *conventional fixed sense* of the multi-word expression, or are they using the words in some other way?"""
+
+
+_SENSE_DEFINITIONS_PT = """Definições para esta tarefa:
+
+- "idiomatic": a expressão é usada em seu significado CONVENCIONAL fixo — o sentido que falantes nativos atribuem automaticamente à expressão multi-palavra como uma unidade. O referente convencional pode ser ABSTRATO (raro em PT) ou CONCRETO (comum em PT).
+  Exemplos: "roda gigante" = a roda-gigante de parque; "pronto socorro" = o departamento hospitalar de emergência; "secretária eletrônica" = a caixa postal/voicemail; "puro sangue" = cavalo de raça; "longa metragem" = filme de longa duração; "cerca viva" = a sebe de plantas; "juízo final" = o julgamento final religioso.
+
+- "literal": a expressão NÃO é usada em seu sentido convencional fixo. Ou as palavras são interpretadas composicionalmente, OU a frase é estendida metaforicamente para outro referente.
+  Exemplos: "arma branca" descrevendo uma arma de cor branca (não a definição policial); "cerca viva humana" descrevendo pessoas formando uma barreira; "gelo seco" descrevendo gelo derretendo no fim do inverno (não o composto químico); "roda gigante" descrevendo uma roda fisicamente grande de moinho.
+
+A pergunta decisiva: o falante usa o sentido CONVENCIONAL fixo da expressão multi-palavra, ou usa as palavras de outra maneira?"""
+
+
+# --- EN prompts --------------------------------------------------------------
+
 _SENSE_SCAFFOLD_PROMPT_EN = """You are an expert linguist analyzing potentially idiomatic expressions (PIEs).
 
 Expression: "{compound}"
 Context sentence: "{sentence}"
 
-Before deciding whether the usage is literal or idiomatic, first analyze both interpretations.
+{definitions}
+
+Before deciding the final sense, list both possible readings.
 
 Return JSON with keys:
-- "literal_exemplars": 3-4 short phrases showing the LITERAL meaning of "{compound}".
-- "literal_cues": 2-3 visual descriptions of what you would see in an image depicting the LITERAL meaning.
-- "figurative_cues": 2-3 visual descriptions of what you would see in an image depicting the FIGURATIVE/IDIOMATIC meaning.
+- "literal_exemplars": 3-4 short phrases showing the LITERAL (compositional or metaphorically-extended) reading of "{compound}".
+- "literal_cues": 2-3 visual descriptions of an image depicting the LITERAL reading.
+- "figurative_cues": 2-3 visual descriptions of an image depicting the IDIOMATIC reading (the conventional fixed sense).
 
 Do not decide the final sense yet."""
 
 
-_SENSE_DECISION_PROMPT_EN = """You are an expert linguist deciding whether a potentially idiomatic expression is literal or idiomatic in context.
+_SENSE_DECISION_PROMPT_EN = """You are an expert linguist deciding the sense of a potentially idiomatic expression.
 
 Expression: "{compound}"
 Context sentence: "{sentence}"
 
-Literal exemplars:
+{definitions}
+
+Literal exemplars (compositional / extended readings):
 {literal_exemplars}
 
-Literal visual cues:
+Visual cues for the LITERAL reading:
 {literal_cues}
 
-Figurative visual cues:
+Visual cues for the IDIOMATIC reading (conventional fixed sense):
 {figurative_cues}
 
-Now decide the final label.
+Decide which reading the sentence actually expresses. If the speaker means the conventional fixed sense of the multi-word phrase, answer "idiomatic". Otherwise answer "literal".
 
 Return JSON with one key only:
 {{"sense": "idiomatic" or "literal"}}"""
@@ -55,11 +94,13 @@ _SENSE_SINGLE_STEP_PROMPT_EN = """You are an expert linguist analyzing potential
 Expression: "{compound}"
 Context sentence: "{sentence}"
 
-Analyze this expression in its context and provide:
-1. "sense": Is the expression used "idiomatic" (figuratively) or "literal" (literally) in this sentence?
-2. "literal_exemplars": Give 3-4 short phrases showing the LITERAL meaning of "{compound}".
-3. "literal_cues": 2-3 visual descriptions of what you would see in an image depicting the LITERAL meaning.
-4. "figurative_cues": 2-3 visual descriptions of what you would see in an image depicting the FIGURATIVE/IDIOMATIC meaning.
+{definitions}
+
+Analyze the expression in this sentence and provide:
+1. "sense": "idiomatic" if the speaker means the conventional fixed meaning of the multi-word phrase, otherwise "literal".
+2. "literal_exemplars": 3-4 short phrases showing the LITERAL (compositional / metaphorically-extended) reading.
+3. "literal_cues": 2-3 visual descriptions of an image depicting the LITERAL reading.
+4. "figurative_cues": 2-3 visual descriptions of an image depicting the IDIOMATIC reading.
 
 Return JSON with keys: sense, literal_exemplars, literal_cues, figurative_cues."""
 
@@ -69,42 +110,50 @@ _BASELINE_SENSE_PROMPT_EN = """You are an expert linguist classifying a potentia
 Expression: "{compound}"
 Context sentence: "{sentence}"
 
-Is the expression used idiomatically or literally in this sentence?
+{definitions}
+
+Does the speaker use the CONVENTIONAL fixed meaning of "{compound}" (label "idiomatic"), or use it in some other way (label "literal")?
 
 Return JSON with one key only:
 {{"sense": "idiomatic" or "literal"}}"""
 
+
+# --- PT prompts --------------------------------------------------------------
 
 _SENSE_SCAFFOLD_PROMPT_PT = """Você é um linguista especialista analisando expressões potencialmente idiomáticas (PIEs).
 
 Expressão: "{compound}"
 Frase de contexto: "{sentence}"
 
-Antes de decidir se o uso é literal ou idiomático, primeiro analise as duas interpretações.
+{definitions}
+
+Antes de decidir o sentido final, liste as duas leituras possíveis.
 
 Retorne JSON com as chaves:
-- "literal_exemplars": 3-4 frases curtas mostrando o significado LITERAL de "{compound}".
-- "literal_cues": 2-3 descrições visuais do que apareceria em uma imagem retratando o significado LITERAL.
-- "figurative_cues": 2-3 descrições visuais do que apareceria em uma imagem retratando o significado FIGURATIVO/IDIOMÁTICO.
+- "literal_exemplars": 3-4 frases curtas mostrando a leitura LITERAL (composicional ou metaforicamente estendida) de "{compound}".
+- "literal_cues": 2-3 descrições visuais de uma imagem retratando a leitura LITERAL.
+- "figurative_cues": 2-3 descrições visuais de uma imagem retratando a leitura IDIOMÁTICA (sentido convencional fixo).
 
 Ainda não decida o sentido final."""
 
 
-_SENSE_DECISION_PROMPT_PT = """Você é um linguista especialista decidindo se uma expressão potencialmente idiomática está sendo usada de forma literal ou idiomática no contexto.
+_SENSE_DECISION_PROMPT_PT = """Você é um linguista especialista decidindo o sentido de uma expressão potencialmente idiomática.
 
 Expressão: "{compound}"
 Frase de contexto: "{sentence}"
 
-Exemplos literais:
+{definitions}
+
+Exemplos literais (leituras composicionais / estendidas):
 {literal_exemplars}
 
-Pistas visuais literais:
+Pistas visuais para a leitura LITERAL:
 {literal_cues}
 
-Pistas visuais figurativas:
+Pistas visuais para a leitura IDIOMÁTICA (sentido convencional fixo):
 {figurative_cues}
 
-Agora decida o rótulo final.
+Decida qual leitura a frase realmente expressa. Se o falante usa o sentido convencional fixo da expressão multi-palavra, responda "idiomatic". Caso contrário, responda "literal".
 
 Retorne JSON com apenas uma chave:
 {{"sense": "idiomatic" or "literal"}}"""
@@ -115,11 +164,13 @@ _SENSE_SINGLE_STEP_PROMPT_PT = """Você é um linguista especialista analisando 
 Expressão: "{compound}"
 Frase de contexto: "{sentence}"
 
-Analise essa expressão no contexto e forneça:
-1. "sense": A expressão é usada de forma "idiomatic" (figurada) ou "literal" (literal) nesta frase?
-2. "literal_exemplars": Dê 3-4 frases curtas mostrando o significado LITERAL de "{compound}".
-3. "literal_cues": 2-3 descrições visuais do que apareceria em uma imagem retratando o significado LITERAL.
-4. "figurative_cues": 2-3 descrições visuais do que apareceria em uma imagem retratando o significado FIGURATIVO/IDIOMÁTICO.
+{definitions}
+
+Analise a expressão na frase e forneça:
+1. "sense": "idiomatic" se o falante usa o sentido convencional fixo da expressão multi-palavra; caso contrário "literal".
+2. "literal_exemplars": 3-4 frases curtas mostrando a leitura LITERAL (composicional / metaforicamente estendida).
+3. "literal_cues": 2-3 descrições visuais de uma imagem retratando a leitura LITERAL.
+4. "figurative_cues": 2-3 descrições visuais de uma imagem retratando a leitura IDIOMÁTICA.
 
 Retorne JSON com as chaves: sense, literal_exemplars, literal_cues, figurative_cues."""
 
@@ -129,7 +180,9 @@ _BASELINE_SENSE_PROMPT_PT = """Você é um linguista especialista classificando 
 Expressão: "{compound}"
 Frase de contexto: "{sentence}"
 
-A expressão está sendo usada de forma idiomática ou literal nesta frase?
+{definitions}
+
+O falante usa o sentido CONVENCIONAL fixo de "{compound}" (rótulo "idiomatic") ou o usa de outra forma (rótulo "literal")?
 
 Retorne JSON com apenas uma chave:
 {{"sense": "idiomatic" or "literal"}}"""
@@ -141,14 +194,24 @@ def _prompt_language(language: str) -> str:
 
 def get_sense_prompt_schemas(language: str, sense_mode: str) -> dict[str, str]:
     lang = _prompt_language(language)
+    defs = _SENSE_DEFINITIONS_PT if lang == "PT" else _SENSE_DEFINITIONS_EN
+    # Pre-inject the {definitions} block; downstream callers only fill in
+    # {compound}, {sentence}, and (for the decision step) the cue fields.
     payload = {
-        "baseline": _BASELINE_SENSE_PROMPT_PT if lang == "PT" else _BASELINE_SENSE_PROMPT_EN,
+        "baseline": (_BASELINE_SENSE_PROMPT_PT if lang == "PT" else _BASELINE_SENSE_PROMPT_EN)
+            .replace("{definitions}", defs),
     }
     if sense_mode == "single_step":
-        payload["advanced"] = _SENSE_SINGLE_STEP_PROMPT_PT if lang == "PT" else _SENSE_SINGLE_STEP_PROMPT_EN
+        payload["advanced"] = (
+            _SENSE_SINGLE_STEP_PROMPT_PT if lang == "PT" else _SENSE_SINGLE_STEP_PROMPT_EN
+        ).replace("{definitions}", defs)
     else:
-        payload["advanced_scaffold"] = _SENSE_SCAFFOLD_PROMPT_PT if lang == "PT" else _SENSE_SCAFFOLD_PROMPT_EN
-        payload["advanced_decision"] = _SENSE_DECISION_PROMPT_PT if lang == "PT" else _SENSE_DECISION_PROMPT_EN
+        payload["advanced_scaffold"] = (
+            _SENSE_SCAFFOLD_PROMPT_PT if lang == "PT" else _SENSE_SCAFFOLD_PROMPT_EN
+        ).replace("{definitions}", defs)
+        payload["advanced_decision"] = (
+            _SENSE_DECISION_PROMPT_PT if lang == "PT" else _SENSE_DECISION_PROMPT_EN
+        ).replace("{definitions}", defs)
     return payload
 
 
