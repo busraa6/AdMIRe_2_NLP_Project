@@ -13,13 +13,19 @@ def rank_baseline(
     item: DataItem,
     encoder: SigLIP2Encoder,
     config: PipelineConfig,
+    *,
+    query_text: str | None = None,
 ) -> list[str]:
-    """Rank candidates by cosine similarity of fused embeddings to sentence embedding.
+    """Rank candidates by cosine similarity of fused embeddings to query embedding.
 
     Fusion: x_i = alpha * caption_emb + (1-alpha) * image_emb
+
+    When `query_text` is supplied, it overrides the mode-derived choice. The
+    runner uses this for `baseline_query_mode == "paraphrase"` so the literal
+    rewrite produced by Phase 2 is used as the query.
     """
-    # Encode query text
-    query_text = item.compound if config.baseline_query_mode == "compound" else item.sentence
+    if query_text is None:
+        query_text = item.compound if config.baseline_query_mode == "compound" else item.sentence
     sentence_emb = encoder.encode_texts([query_text])[0]
 
     # Encode captions

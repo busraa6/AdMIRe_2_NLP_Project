@@ -40,7 +40,13 @@ class PipelineRunner:
         self.llm = None
         self._precomputed = None
         self._split_cache: _SplitCache | None = None
-        if config.pipeline.use_semantic_axis:
+        # Phases 3-5 always need LLM outputs; the baseline_paraphrase config
+        # also needs them (it uses Phase 2 paraphrase as the query).
+        needs_llm_outputs = (
+            config.pipeline.use_semantic_axis
+            or config.pipeline.baseline_query_mode == "paraphrase"
+        )
+        if needs_llm_outputs:
             if precomputed_path and precomputed_path.exists():
                 self._precomputed = load_llm_outputs(precomputed_path)
                 print(f"Loaded {len(self._precomputed)} precomputed LLM outputs")
@@ -88,28 +94,35 @@ class PipelineRunner:
             self._split_cache.image_embs[idx],
         )
 
+    def _resolve_sense_and_paraphrase(self, item: DataItem):
+        """Look up Phase 1+2 outputs from the precomputed TSV or call the LLM."""
+        key = (item.compound, item.sentence)
+        if self._precomputed and key in self._precomputed:
+            cached = self._precomputed[key]
+            return cached["sense"], cached["paraphrase"]
+        pcfg = self.config.pipeline
+        if pcfg.sense_mode == "single_step":
+            sense = classify_sense_single_step(item.compound, item.sentence, self.llm, item.language)
+        else:
+            sense = classify_sense(item.compound, item.sentence, self.llm, item.language)
+        paraphrase = generate_context(
+            item.compound, item.sentence, sense, self.llm, pcfg.paraphrase_mode, item.language,
+        )
+        return sense, paraphrase
+
     def rank_item(self, item: DataItem) -> list[str]:
         """Rank a single data item's candidates."""
         pcfg = self.config.pipeline
 
         # Phase 0: Baseline only
         if not pcfg.use_semantic_axis:
-            return rank_baseline(item, self.encoder, pcfg)
+            query_text = None
+            if pcfg.baseline_query_mode == "paraphrase":
+                _, query_text = self._resolve_sense_and_paraphrase(item)
+            return rank_baseline(item, self.encoder, pcfg, query_text=query_text)
 
         # Phase 1-2: Use precomputed outputs or call LLM
-        key = (item.compound, item.sentence)
-        if self._precomputed and key in self._precomputed:
-            cached = self._precomputed[key]
-            sense = cached["sense"]
-            context_text = cached["paraphrase"]
-        else:
-            if pcfg.sense_mode == "single_step":
-                sense = classify_sense_single_step(item.compound, item.sentence, self.llm, item.language)
-            else:
-                sense = classify_sense(item.compound, item.sentence, self.llm, item.language)
-            context_text = generate_context(
-                item.compound, item.sentence, sense, self.llm, pcfg.paraphrase_mode, item.language
-            )
+        sense, context_text = self._resolve_sense_and_paraphrase(item)
 
         compound_emb, caption_embs, image_embs = self._cache_slices(item)
 
