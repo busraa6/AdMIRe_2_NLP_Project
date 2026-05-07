@@ -284,8 +284,78 @@ def cmd_evaluate(args):
             print(f"  [{i:3d}] {item.compound:30s} nDCG={n:.3f} top1={t:.0f}")
 
 
+def _slice_metrics(predictions, items, mask_fn):
+    """Compute (nDCG@5, Top-1, n) over the items where mask_fn(item) is True."""
+    pairs = [(p, it.expected_order) for p, it in zip(predictions, items) if mask_fn(it) and it.expected_order]
+    if not pairs:
+        return None
+    preds, golds = zip(*pairs)
+    m = evaluate_predictions(list(preds), list(golds))
+    return {"ndcg_at_5": m["ndcg_at_5"], "top1_accuracy": m["top1_accuracy"], "n_items": m["n_items"]}
+
+
+def _sense_slice(items, predicted_senses, mask_fn):
+    """Sense classifier accuracy on a slice."""
+    pairs = [(p, it.sentence_type) for p, it in zip(predicted_senses, items)
+             if mask_fn(it) and it.sentence_type in {"idiomatic", "literal"}]
+    if not pairs:
+        return None
+    preds, golds = zip(*pairs)
+    return _sense_metrics(list(preds), list(golds))
+
+
+def _print_metrics_table(results: dict, items, predictions_by_config: dict) -> None:
+    """Pretty-print nDCG@5 / Top-1 across Total / EN / PT / Idio / Lit slices."""
+    slices = [
+        ("Total",     lambda it: True),
+        ("EN",        lambda it: it.language == "EN"),
+        ("PT",        lambda it: it.language == "PT"),
+        ("Idiomatic", lambda it: it.sentence_type == "idiomatic"),
+        ("Literal",   lambda it: it.sentence_type == "literal"),
+    ]
+
+    for slice_name, mask in slices:
+        any_row = False
+        rows = []
+        for name in ABLATION_CONFIGS:
+            m = _slice_metrics(predictions_by_config[name], items, mask)
+            if m is None:
+                continue
+            any_row = True
+            rows.append((name, m))
+        if not any_row:
+            continue
+        n = rows[0][1]["n_items"]
+        print(f"\n[{slice_name}]  n={n}")
+        print(f"  {'Config':<22} {'nDCG@5':>8} {'Top-1':>8}")
+        print("  " + "-" * 40)
+        for name, m in rows:
+            print(f"  {name:<22} {m['ndcg_at_5']:>8.4f} {m['top1_accuracy']:>8.4f}")
+
+
+def _print_sense_block(items, predicted_senses) -> None:
+    """Print sense classifier accuracy across Total / EN / PT."""
+    slices = [
+        ("Total", lambda it: True),
+        ("EN",    lambda it: it.language == "EN"),
+        ("PT",    lambda it: it.language == "PT"),
+    ]
+    print("\nSense classifier (Phase 1) — predicted vs gold sentence_type")
+    print(f"  {'Slice':<8} {'Acc':>8} {'n':>5} {'FP_idio':>10} {'FN_lit':>10}")
+    print("  " + "-" * 44)
+    for name, mask in slices:
+        m = _sense_slice(items, predicted_senses, mask)
+        if m is None:
+            print(f"  {name:<8} {'-':>8} {'0':>5}")
+            continue
+        print(
+            f"  {name:<8} {m['accuracy']:>8.4f} {m['n_items']:>5} "
+            f"{m['fp_idiomatic']:>10} {m['fn_literal']:>10}"
+        )
+
+
 def cmd_ablation(args):
-    """Run all 4 ablation configs and output comparison table."""
+    """Run all ablation configs and report metrics across language/sense slices."""
     config = Config.from_yaml(args.config)
     _apply_model_overrides(args, config)
     if args.sense_mode is not None:
@@ -301,17 +371,15 @@ def cmd_ablation(args):
         source_label = f"{args.language}/{args.split}"
     print(f"Loaded {len(items)} items for {source_label}")
 
-    golds = [item.expected_order for item in items if item.expected_order]
     items_with_gold = [item for item in items if item.expected_order]
-
-    if not golds:
+    if not items_with_gold:
         print("No gold labels — cannot run ablation comparison.")
         return
 
     pre_path = Path(args.precomputed) if args.precomputed else None
     alpha_override = getattr(args, "alpha", None)
     beta_override = getattr(args, "beta", None)
-    results = {}
+    predictions_by_config: dict[str, list] = {}
     for name, pcfg in ABLATION_CONFIGS.items():
         config.pipeline = pcfg
         if alpha_override is not None:
@@ -319,16 +387,19 @@ def cmd_ablation(args):
         if beta_override is not None:
             config.pipeline.beta = beta_override
         runner = PipelineRunner(config, precomputed_path=pre_path)
-        predictions = runner.run(items_with_gold, desc=name, pool_label=pool)
-        metrics = evaluate_predictions(predictions, golds)
-        results[name] = metrics
-        print(f"  {name}: α={config.pipeline.alpha} β={config.pipeline.beta}  "
-              f"nDCG@5={metrics['ndcg_at_5']:.4f}, Top-1={metrics['top1_accuracy']:.4f}")
+        predictions_by_config[name] = runner.run(items_with_gold, desc=name, pool_label=pool)
 
-    print(f"\n{'Config':<20} {'nDCG@5':>8} {'Top-1':>8}")
-    print("-" * 38)
-    for name, m in results.items():
-        print(f"{name:<20} {m['ndcg_at_5']:>8.4f} {m['top1_accuracy']:>8.4f}")
+    # Sense block (uses the precomputed TSV's predicted sense if available)
+    if pre_path and pre_path.exists():
+        precomputed = load_llm_outputs(pre_path)
+        predicted_senses = [
+            precomputed.get((it.compound, it.sentence), {}).get("sense").sense
+            if precomputed.get((it.compound, it.sentence)) else "idiomatic"
+            for it in items_with_gold
+        ]
+        _print_sense_block(items_with_gold, predicted_senses)
+
+    _print_metrics_table(ABLATION_CONFIGS, items_with_gold, predictions_by_config)
 
 
 def cmd_precompute(args):
