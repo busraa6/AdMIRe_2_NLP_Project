@@ -294,6 +294,21 @@ def _slice_metrics(predictions, items, mask_fn):
     return {"ndcg_at_5": m["ndcg_at_5"], "top1_accuracy": m["top1_accuracy"], "n_items": m["n_items"]}
 
 
+def _distractor_acc(predictions, items, mask_fn) -> dict | None:
+    """Fraction of items where the predicted rank-5 candidate matches gold rank-5.
+
+    For configs that use Phase 4, this directly measures distractor-detection
+    accuracy. For configs that don't, it measures whether the ordering happens
+    to place the true distractor at the bottom (a pure similarity signal).
+    """
+    pairs = [(p, it.expected_order) for p, it in zip(predictions, items)
+             if mask_fn(it) and it.expected_order]
+    if not pairs:
+        return None
+    correct = sum(1 for p, g in pairs if p[-1] == g[-1])
+    return {"accuracy": correct / len(pairs), "n_items": len(pairs), "correct": correct}
+
+
 def _sense_slice(items, predicted_senses, mask_fn):
     """Sense classifier accuracy on a slice."""
     pairs = [(p, it.sentence_type) for p, it in zip(predicted_senses, items)
@@ -305,7 +320,7 @@ def _sense_slice(items, predicted_senses, mask_fn):
 
 
 def _print_metrics_table(results: dict, items, predictions_by_config: dict) -> None:
-    """Pretty-print nDCG@5 / Top-1 across Total / EN / PT / Idio / Lit slices."""
+    """Print nDCG@5 / Top-1 / Distractor-Acc across Total / EN / PT / Idio / Lit slices."""
     slices = [
         ("Total",     lambda it: True),
         ("EN",        lambda it: it.language == "EN"),
@@ -315,22 +330,23 @@ def _print_metrics_table(results: dict, items, predictions_by_config: dict) -> N
     ]
 
     for slice_name, mask in slices:
-        any_row = False
         rows = []
         for name in ABLATION_CONFIGS:
-            m = _slice_metrics(predictions_by_config[name], items, mask)
+            preds = predictions_by_config[name]
+            m = _slice_metrics(preds, items, mask)
+            d = _distractor_acc(preds, items, mask)
             if m is None:
                 continue
-            any_row = True
-            rows.append((name, m))
-        if not any_row:
+            rows.append((name, m, d))
+        if not rows:
             continue
         n = rows[0][1]["n_items"]
         print(f"\n[{slice_name}]  n={n}")
-        print(f"  {'Config':<22} {'nDCG@5':>8} {'Top-1':>8}")
-        print("  " + "-" * 40)
-        for name, m in rows:
-            print(f"  {name:<22} {m['ndcg_at_5']:>8.4f} {m['top1_accuracy']:>8.4f}")
+        print(f"  {'Config':<22} {'nDCG@5':>8} {'Top-1':>8} {'DistAcc':>8}")
+        print("  " + "-" * 51)
+        for name, m, d in rows:
+            dist = f"{d['accuracy']:>8.4f}" if d else f"{'-':>8}"
+            print(f"  {name:<22} {m['ndcg_at_5']:>8.4f} {m['top1_accuracy']:>8.4f} {dist}")
 
 
 def _print_sense_block(items, predicted_senses) -> None:
