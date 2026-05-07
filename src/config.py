@@ -43,7 +43,7 @@ class ModelConfig:
     device: str = "cuda"
     dtype: str = "float16"
     batch_size: int = 8
-    primary_llm: str = "gemini"
+    primary_llm: str = "openai"
     gemini_model: str = "gemini-3-flash-preview"
     openai_model: str = "gpt-5.2"
     temperature: float | None = None

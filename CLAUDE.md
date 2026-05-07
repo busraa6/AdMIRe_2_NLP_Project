@@ -11,15 +11,34 @@ SemEval-2025 Task 1: AdMIRe 2 — a multimodal idiomaticity representation task.
 This project uses **uv** (Astral) for package management with Python 3.12.
 
 ```bash
-uv sync                                          # Install/sync dependencies
-uv run python main.py baseline --language EN --split dev  # Run baseline
-uv run python main.py run --ablation full --language EN --split dev  # Full pipeline
-uv run python main.py ablation --language EN --split dev  # Compare all configs
-uv run python main.py submit --ablation full --output-dir submissions/  # Generate submissions
-uv run pytest                                     # Run tests
+uv sync                                                                  # Install/sync dependencies
+uv run python main.py baseline --language EN --split dev                 # Single-split baseline
+uv run python main.py run --ablation full --pool tune                    # Full pipeline on tune pool
+uv run python main.py ablation --pool tune                               # Compare all configs on tune pool
+uv run python main.py precompute --pool tune --output llm_outputs/tune.tsv
+uv run python main.py submit --ablation full --output-dir submissions/   # Generate submissions
+uv run pytest                                                            # Run tests
 ```
 
 Requires `GEMINI_API_KEY` or `OPENAI_API_KEY` env vars for Phases 1–5.
+
+## Evaluation Protocol (locked in)
+
+Compounds in EN/PT are split across (train, dev, test, xeval) such that
+**`xeval` ≡ train ∪ dev ∪ test in compound coverage**, but with disjoint
+sentences and disjoint candidate image batches. We exploit this:
+
+- **`tune` pool** = EN xeval + PT xeval (155 items) — used for hyperparameter
+  tuning (α, β), prompt iteration, and any future global-axis fitting.
+- **`heldout` pool** = EN train+dev+test + PT train+dev+test (155 items) —
+  internal held-out; touch *once* at the end as a sanity check before submission.
+  Same compounds as tune pool but new sentences and new image sets, so it's a
+  genuine generalization test.
+- **`data/test/` (15 languages)** — the actual blind test, evaluated only via
+  one-shot platform submission. No back-and-forth tuning against the leaderboard.
+
+CLI flag for the pools: `--pool {tune,heldout}` on `run`, `ablation`, `precompute`.
+The pools are defined in `src/data/loader.py::POOLS`.
 
 ## Data Layout
 

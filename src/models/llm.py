@@ -13,7 +13,6 @@ from src.config import ModelConfig
 
 
 _CACHE_DB = Path(".llm_cache.db")
-_CACHE_LOG = Path("llm_cache_log.jsonl")
 
 
 def _ensure_cache_schema(conn: sqlite3.Connection) -> None:
@@ -127,22 +126,6 @@ def _cache_set(
     )
     conn.commit()
     conn.close()
-
-    log_record = {
-        "key": key,
-        "value": value,
-        "cache_name": cache_name,
-        "provider": provider,
-        "model": model,
-        "temperature": temperature,
-        "prompt": prompt,
-        "raw_response": raw_response,
-        "parsed_response": parsed_response,
-        "response_format": response_format,
-        "created_at": datetime.now(UTC).isoformat(),
-    }
-    with _CACHE_LOG.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(log_record, ensure_ascii=False) + "\n")
 
 
 class LLMClient:

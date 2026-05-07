@@ -14,7 +14,7 @@ from src.models.encoder import SigLIP2Encoder
 
 
 _CACHE_ROOT = Path(".embedding_cache")
-_PARAPHRASE_CACHE_ROOT = Path(".paraphrase_embedding_cache")
+_PARAPHRASE_SUBDIR = "paraphrase"
 
 
 def _slugify(text: str) -> str:
@@ -63,10 +63,14 @@ def get_paraphrase_cache_dir(
     language: str,
     split: str,
     model_cfg: ModelConfig,
-    root: Path = _PARAPHRASE_CACHE_ROOT,
+    root: Path = _CACHE_ROOT,
 ) -> Path:
-    """Return the on-disk cache directory for paraphrase-query embeddings."""
-    return _cache_dir(language, split, model_cfg, root=root)
+    """Return the on-disk cache directory for paraphrase-query embeddings.
+
+    Lives under the same root as split embeddings, in a `paraphrase/` subfolder,
+    so all SigLIP caches are colocated.
+    """
+    return _cache_dir(language, split, model_cfg, root=root / _PARAPHRASE_SUBDIR)
 
 
 def load_or_compute_split_embeddings(

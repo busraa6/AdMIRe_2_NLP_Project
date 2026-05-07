@@ -163,9 +163,14 @@ def normalize_sense_label(value: str | None) -> str:
 
 
 def classify_sense(
-    compound: str, sentence: str, llm: LLMClient, language: str = "EN"
+    compound: str, sentence: str, llm: LLMClient, language: str = "EN",
+    *, trace: dict | None = None,
 ) -> SenseAnalysis:
-    """Two-stage sense classification with literal-first scaffolding."""
+    """Two-stage sense classification with literal-first scaffolding.
+
+    If `trace` is provided, populated with prompts and parsed responses for both
+    stages (used by precompute.py to dump human-readable TSVs).
+    """
     schemas = get_sense_prompt_schemas(language, "two_step")
     scaffold_prompt = schemas["advanced_scaffold"].format(compound=compound, sentence=sentence)
     scaffold = llm.generate_json(scaffold_prompt, cache_name="sense_scaffold")
@@ -183,6 +188,14 @@ def classify_sense(
     )
     decision = llm.generate_json(decision_prompt, cache_name="sense_decision")
 
+    if trace is not None:
+        trace.update({
+            "scaffold_prompt": scaffold_prompt,
+            "scaffold_response": scaffold,
+            "decision_prompt": decision_prompt,
+            "decision_response": decision,
+        })
+
     return SenseAnalysis(
         sense=normalize_sense_label(decision.get("sense", "idiomatic")),
         literal_exemplars=literal_exemplars,
@@ -192,7 +205,8 @@ def classify_sense(
 
 
 def classify_sense_single_step(
-    compound: str, sentence: str, llm: LLMClient, language: str = "EN"
+    compound: str, sentence: str, llm: LLMClient, language: str = "EN",
+    *, trace: dict | None = None,
 ) -> SenseAnalysis:
     """Single-call advanced sense classification."""
     prompt = get_sense_prompt_schemas(language, "single_step")["advanced"].format(
@@ -200,6 +214,13 @@ def classify_sense_single_step(
         sentence=sentence,
     )
     result = llm.generate_json(prompt, cache_name="sense_classify_single_step")
+
+    if trace is not None:
+        trace.update({
+            "single_step_prompt": prompt,
+            "single_step_response": result,
+        })
+
     return SenseAnalysis(
         sense=normalize_sense_label(result.get("sense", "idiomatic")),
         literal_exemplars=result.get("literal_exemplars", []),

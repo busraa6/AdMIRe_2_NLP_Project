@@ -15,8 +15,15 @@ def compute_projections(
     v_lit: torch.Tensor,
     u: torch.Tensor,
     config: PipelineConfig,
+    *,
+    caption_embs: torch.Tensor | None = None,
+    image_embs: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, int | None]:
     """Compute axis projections and optionally detect distractor.
+
+    If `caption_embs` / `image_embs` (each shape (5, D)) are supplied, the
+    encoder is skipped for that modality. This is the main hot-path the
+    runner avoids by passing in cached split-level embeddings.
 
     Returns:
         (fused_embs, projections, distractor_idx)
@@ -26,10 +33,11 @@ def compute_projections(
     """
     alpha = config.alpha
 
-    # Encode captions and images
-    captions = [c.caption for c in item.candidates]
-    caption_embs = encoder.encode_texts(captions)
-    image_embs = encoder.encode_image_paths([c.image_path for c in item.candidates])
+    if caption_embs is None:
+        captions = [c.caption for c in item.candidates]
+        caption_embs = encoder.encode_texts(captions)
+    if image_embs is None:
+        image_embs = encoder.encode_image_paths([c.image_path for c in item.candidates])
 
     # Fuse
     fused = alpha * caption_embs + (1 - alpha) * image_embs

@@ -95,11 +95,16 @@ def generate_context(
     llm: LLMClient,
     paraphrase_mode: str = "two_step",
     language: str = "EN",
+    *,
+    trace: dict | None = None,
 ) -> str:
     """Generate contextual text representation.
 
     If idiomatic: generate a non-figurative paraphrase.
     If literal: keep the original sentence.
+
+    If `trace` is provided, populated with prompts and parsed responses for the
+    meaning + paraphrase stages (used by precompute.py for human-readable TSVs).
     """
     if sense.sense == "literal":
         return sentence
@@ -112,6 +117,11 @@ def generate_context(
             sentence=sentence,
         )
         result = llm.generate_json(paraphrase_prompt, cache_name="paraphrase_single_step")
+        if trace is not None:
+            trace.update({
+                "paraphrase_prompt": paraphrase_prompt,
+                "paraphrase_response": result,
+            })
         return result.get("paraphrase", sentence)
 
     meaning_prompt = schemas["meaning"].format(
@@ -126,4 +136,13 @@ def generate_context(
         meaning=meaning,
     )
     result = llm.generate_json(paraphrase_prompt, cache_name="paraphrase")
+
+    if trace is not None:
+        trace.update({
+            "meaning_prompt": meaning_prompt,
+            "meaning_response": meaning_result,
+            "paraphrase_prompt": paraphrase_prompt,
+            "paraphrase_response": result,
+        })
+
     return result.get("paraphrase", sentence)

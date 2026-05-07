@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from src.config import Config, ABLATION_CONFIGS
-from src.data.loader import load_data
+from src.data.loader import POOLS, load_data, load_pool
 from src.data.submission import write_baseline_scores, write_submission
 from src.evaluation.metrics import evaluate_predictions, ndcg_at_5, top1_accuracy
 from src.models.llm import LLMClient
@@ -207,13 +207,23 @@ def cmd_run(args):
         print(f"Unknown config: {args.ablation}. Available: {list(ABLATION_CONFIGS)}")
         return
 
-    items = load_data(args.language, args.split, config.data)
-    print(f"Loaded {len(items)} items for {args.language}/{args.split}")
+    pool = getattr(args, "pool", None)
+    if pool:
+        items = load_pool(pool, config.data)
+        source_label = f"pool:{pool}"
+    else:
+        items = load_data(args.language, args.split, config.data)
+        source_label = f"{args.language}/{args.split}"
+    print(f"Loaded {len(items)} items for {source_label}")
     print(f"Config: {args.ablation}")
 
     pre_path = Path(args.precomputed) if args.precomputed else None
     runner = PipelineRunner(config, precomputed_path=pre_path)
-    predictions = runner.run(items, desc=f"{args.ablation} {args.language}/{args.split}")
+    predictions = runner.run(
+        items,
+        desc=f"{args.ablation} {source_label}",
+        pool_label=pool,
+    )
 
     golds = [item.expected_order for item in items if item.expected_order]
     preds_with_gold = [p for p, item in zip(predictions, items) if item.expected_order]
@@ -278,8 +288,14 @@ def cmd_ablation(args):
         config.pipeline.sense_mode = args.sense_mode
     if args.paraphrase_mode is not None:
         config.pipeline.paraphrase_mode = args.paraphrase_mode
-    items = load_data(args.language, args.split, config.data)
-    print(f"Loaded {len(items)} items for {args.language}/{args.split}")
+    pool = getattr(args, "pool", None)
+    if pool:
+        items = load_pool(pool, config.data)
+        source_label = f"pool:{pool}"
+    else:
+        items = load_data(args.language, args.split, config.data)
+        source_label = f"{args.language}/{args.split}"
+    print(f"Loaded {len(items)} items for {source_label}")
 
     golds = [item.expected_order for item in items if item.expected_order]
     items_with_gold = [item for item in items if item.expected_order]
@@ -293,7 +309,7 @@ def cmd_ablation(args):
     for name, pcfg in ABLATION_CONFIGS.items():
         config.pipeline = pcfg
         runner = PipelineRunner(config, precomputed_path=pre_path)
-        predictions = runner.run(items_with_gold, desc=name)
+        predictions = runner.run(items_with_gold, desc=name, pool_label=pool)
         metrics = evaluate_predictions(predictions, golds)
         results[name] = metrics
         print(f"  {name}: nDCG@5={metrics['ndcg_at_5']:.4f}, Top-1={metrics['top1_accuracy']:.4f}")
@@ -309,15 +325,24 @@ def cmd_precompute(args):
     config = Config.from_yaml(args.config)
     if args.paraphrase_mode is not None:
         config.pipeline.paraphrase_mode = args.paraphrase_mode
-    items = load_data(args.language, args.split, config.data)
-    print(f"Loaded {len(items)} items for {args.language}/{args.split}")
+    if args.sense_mode is not None:
+        config.pipeline.sense_mode = args.sense_mode
+    pool = getattr(args, "pool", None)
+    if pool:
+        items = load_pool(pool, config.data)
+        source_label = f"pool:{pool}"
+    else:
+        items = load_data(args.language, args.split, config.data)
+        source_label = f"{args.language}/{args.split}"
+    print(f"Loaded {len(items)} items for {source_label}")
 
     llm = LLMClient(config.model)
     df = precompute_llm_outputs(
         items,
         llm,
-        desc=f"Precompute {args.language}/{args.split}",
+        desc=f"Precompute {source_label}",
         paraphrase_mode=config.pipeline.paraphrase_mode,
+        sense_mode=config.pipeline.sense_mode,
     )
 
     out = Path(args.output)
@@ -618,6 +643,7 @@ def main():
     p.add_argument("--ablation", default="full", choices=list(ABLATION_CONFIGS))
     p.add_argument("--language", default="EN")
     p.add_argument("--split", default="dev")
+    p.add_argument("--pool", choices=sorted(POOLS), help="Use a named EN+PT pool (overrides --language/--split)")
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
     p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
@@ -649,6 +675,7 @@ def main():
     p = subparsers.add_parser("ablation", help="Run all ablation configs")
     p.add_argument("--language", default="EN")
     p.add_argument("--split", default="dev")
+    p.add_argument("--pool", choices=sorted(POOLS), help="Use a named EN+PT pool (overrides --language/--split)")
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
     p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
@@ -660,7 +687,9 @@ def main():
     p = subparsers.add_parser("precompute", help="Precompute LLM outputs (Phases 1-2) to TSV")
     p.add_argument("--language", default="EN")
     p.add_argument("--split", default="dev")
+    p.add_argument("--pool", choices=sorted(POOLS), help="Use a named EN+PT pool (overrides --language/--split)")
     p.add_argument("--config", default="config.yaml")
+    p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
     p.add_argument("--paraphrase-mode", choices=["single_step", "two_step"], help="Paraphrase generation mode")
     p.add_argument("--output", default="llm_outputs/EN_dev.tsv", help="Output TSV path")
     p.set_defaults(func=cmd_precompute)

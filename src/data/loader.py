@@ -149,3 +149,30 @@ def load_data(
             items.append(_load_test_row(row, image_dir, language))
 
     return items
+
+
+# Pools used by the locked-in tuning protocol (see CLAUDE.md).
+# tune    = EN xeval + PT xeval                           (155 items)
+# heldout = EN train + EN dev + EN test + PT train+dev+test (155 items)
+# Same compounds across both, but disjoint sentences and image batches.
+POOLS: dict[str, list[tuple[str, str]]] = {
+    "tune": [("EN", "xeval"), ("PT", "xeval")],
+    "heldout": [
+        ("EN", "train"), ("EN", "dev"), ("EN", "test"),
+        ("PT", "train"), ("PT", "dev"), ("PT", "test"),
+    ],
+}
+
+
+def load_pool(name: str, data_cfg: DataConfig) -> list[DataItem]:
+    """Load a named pool (e.g. 'tune', 'heldout') as one flat item list.
+
+    Items keep their original `language` and `split` attributes; the pool name
+    only affects the cache directory used by the runner.
+    """
+    if name not in POOLS:
+        raise ValueError(f"Unknown pool '{name}'. Choices: {sorted(POOLS)}")
+    items: list[DataItem] = []
+    for lang, split in POOLS[name]:
+        items.extend(load_data(lang, split, data_cfg))
+    return items

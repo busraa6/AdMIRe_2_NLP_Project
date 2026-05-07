@@ -12,15 +12,21 @@ wheels/
 # Data (too large for git, ~4.5 GB)
 /data/
 Sample Data.zip
-
-# LLM response cache
-.llm_cache.db
-
-# Submission outputs
-submissions/
-
 data.zip
+
+# LLM cache (SQLite is the single source of truth; JSONL log is redundant)
+.llm_cache.db
+llm_cache_log.jsonl
+
+# Note: llm_outputs/ used to be ignored, but tune.tsv/heldout.tsv are now
+# tracked artifacts so Colab can pull them without re-running precompute.
+
+# SigLIP embedding caches
 .embedding_cache/
 .embedding_cache0/
-
+.paraphrase_embedding_cache/
 embedding_cache.zip
+
+# Generated outputs
+submissions/
+outputs/
