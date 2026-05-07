@@ -349,8 +349,8 @@ def _print_metrics_table(results: dict, items, predictions_by_config: dict) -> N
             print(f"  {name:<22} {m['ndcg_at_5']:>8.4f} {m['top1_accuracy']:>8.4f} {dist}")
 
 
-def _print_sense_block(items, predicted_senses) -> None:
-    """Print sense classifier accuracy across Total / EN / PT."""
+def _print_ablation_sense_block(items, predicted_senses) -> None:
+    """Print sense classifier accuracy across Total / EN / PT (ablation header)."""
     slices = [
         ("Total", lambda it: True),
         ("EN",    lambda it: it.language == "EN"),
@@ -413,7 +413,7 @@ def cmd_ablation(args):
             if precomputed.get((it.compound, it.sentence)) else "idiomatic"
             for it in items_with_gold
         ]
-        _print_sense_block(items_with_gold, predicted_senses)
+        _print_ablation_sense_block(items_with_gold, predicted_senses)
 
     _print_metrics_table(ABLATION_CONFIGS, items_with_gold, predictions_by_config)
 
