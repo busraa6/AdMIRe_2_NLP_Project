@@ -335,12 +335,19 @@ def _print_metrics_table(results: dict, items, predictions_by_config: dict) -> N
         ("Literal",   lambda it: it.sentence_type == "literal"),
     ]
 
+    # DistAcc is only meaningful for configs that actually pick a distractor.
+    # For configs without Phase 4, show "—" since rank-5 is just whatever the
+    # similarity / projection ordering happened to put last.
+    def _shows_distacc(name: str) -> bool:
+        cfg = ABLATION_CONFIGS[name]
+        return cfg.use_distractor_detection
+
     for slice_name, mask in slices:
         rows = []
         for name in ABLATION_CONFIGS:
             preds = predictions_by_config[name]
             m = _slice_metrics(preds, items, mask)
-            d = _distractor_acc(preds, items, mask)
+            d = _distractor_acc(preds, items, mask) if _shows_distacc(name) else None
             if m is None:
                 continue
             rows.append((name, m, d))
@@ -351,7 +358,7 @@ def _print_metrics_table(results: dict, items, predictions_by_config: dict) -> N
         print(f"  {'Config':<22} {'nDCG@5':>8} {'Top-1':>8} {'DistAcc':>8}")
         print("  " + "-" * 51)
         for name, m, d in rows:
-            dist = f"{d['accuracy']:>8.4f}" if d else f"{'-':>8}"
+            dist = f"{d['accuracy']:>8.4f}" if d else f"{'—':>8}"
             print(f"  {name:<22} {m['ndcg_at_5']:>8.4f} {m['top1_accuracy']:>8.4f} {dist}")
 
 
