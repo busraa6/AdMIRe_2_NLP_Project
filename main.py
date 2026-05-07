@@ -563,6 +563,17 @@ def _sense_metrics(predictions: list[str], golds: list[str]) -> dict[str, int | 
     fp = sum(pred == "idiomatic" and gold == "literal" for pred, gold in zip(predictions, golds))
     fn = sum(pred == "literal" and gold == "idiomatic" for pred, gold in zip(predictions, golds))
     n = len(golds)
+
+    def _safe_div(a, b):
+        return a / b if b else 0.0
+
+    p_idio = _safe_div(tp, tp + fp)
+    r_idio = _safe_div(tp, tp + fn)
+    f1_idio = _safe_div(2 * p_idio * r_idio, p_idio + r_idio)
+    p_lit = _safe_div(tn, tn + fn)
+    r_lit = _safe_div(tn, tn + fp)
+    f1_lit = _safe_div(2 * p_lit * r_lit, p_lit + r_lit)
+
     return {
         "accuracy": (tp + tn) / n if n else 0.0,
         "n_items": n,
@@ -570,39 +581,127 @@ def _sense_metrics(predictions: list[str], golds: list[str]) -> dict[str, int | 
         "tn_literal": tn,
         "fp_idiomatic": fp,
         "fn_literal": fn,
+        "precision_idiomatic": p_idio,
+        "recall_idiomatic": r_idio,
+        "f1_idiomatic": f1_idio,
+        "precision_literal": p_lit,
+        "recall_literal": r_lit,
+        "f1_literal": f1_lit,
     }
+
+
+def _sense_metrics_by_language(items, preds, golds) -> dict[str, dict]:
+    """Return {Total, EN, PT} → metrics dict (only non-empty slices)."""
+    out: dict[str, dict] = {}
+    for slice_name, mask in [
+        ("Total", lambda it: True),
+        ("EN",    lambda it: it.language == "EN"),
+        ("PT",    lambda it: it.language == "PT"),
+    ]:
+        sub_preds, sub_golds = [], []
+        for it, p, g in zip(items, preds, golds):
+            if mask(it):
+                sub_preds.append(p)
+                sub_golds.append(g)
+        if sub_preds:
+            out[slice_name] = _sense_metrics(sub_preds, sub_golds)
+    return out
+
+
+def _collect_mismatches(items, preds, golds) -> list[dict]:
+    """Return per-item records for predictions that disagree with gold."""
+    rows = []
+    for it, pred, gold in zip(items, preds, golds):
+        if pred != gold:
+            rows.append({
+                "language": it.language,
+                "split": it.split,
+                "compound": it.compound,
+                "sentence": it.sentence,
+                "gold": gold,
+                "pred": pred,
+            })
+    return rows
 
 
 def _print_sense_metrics(title: str, metrics: dict[str, int | float]) -> None:
     print(f"\n{title}")
-    print(f"  Accuracy: {metrics['accuracy']:.4f}")
-    print(f"  Items:    {metrics['n_items']}")
-    print("  Confusion Matrix (gold x pred)")
+    print(f"  Accuracy:  {metrics['accuracy']:.4f}    Items: {metrics['n_items']}")
+    print(f"  Idiomatic  P={metrics['precision_idiomatic']:.4f}  R={metrics['recall_idiomatic']:.4f}  F1={metrics['f1_idiomatic']:.4f}")
+    print(f"  Literal    P={metrics['precision_literal']:.4f}  R={metrics['recall_literal']:.4f}  F1={metrics['f1_literal']:.4f}")
+    print("  Confusion Matrix (gold rows × pred cols)")
     print("                idiomatic  literal")
     print(f"    idiomatic   {metrics['tp_idiomatic']:>9} {metrics['fn_literal']:>8}")
     print(f"    literal     {metrics['fp_idiomatic']:>9} {metrics['tn_literal']:>8}")
 
 
-def _sense_metrics_markdown(
-    language: str,
-    split: str,
+def _print_sense_block(title: str, by_slice: dict[str, dict]) -> None:
+    """Print the same metric block for each language slice."""
+    print(f"\n=== {title} ===")
+    for slice_name, m in by_slice.items():
+        _print_sense_metrics(f"[{slice_name}]", m)
+
+
+def _metrics_table_md(by_slice: dict[str, dict]) -> str:
+    """Render the per-slice metrics table as markdown."""
+    lines = [
+        "| Slice | n | Acc | Idio P | Idio R | Idio F1 | Lit P | Lit R | Lit F1 |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for name, m in by_slice.items():
+        lines.append(
+            f"| {name} | {m['n_items']} | {m['accuracy']:.4f} | "
+            f"{m['precision_idiomatic']:.4f} | {m['recall_idiomatic']:.4f} | {m['f1_idiomatic']:.4f} | "
+            f"{m['precision_literal']:.4f} | {m['recall_literal']:.4f} | {m['f1_literal']:.4f} |"
+        )
+    return "\n".join(lines)
+
+
+def _confusion_table_md(metrics: dict) -> str:
+    return (
+        "| Gold \\ Pred | idiomatic | literal |\n"
+        "| --- | ---: | ---: |\n"
+        f"| idiomatic | {metrics['tp_idiomatic']} | {metrics['fn_literal']} |\n"
+        f"| literal | {metrics['fp_idiomatic']} | {metrics['tn_literal']} |"
+    )
+
+
+def _mismatches_table_md(rows: list[dict]) -> str:
+    if not rows:
+        return "_No mismatches._"
+    lines = [
+        "| Lang | Split | Compound | Gold | Pred | Sentence |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for r in rows:
+        sent = r["sentence"].replace("|", "\\|").replace("\n", " ")
+        lines.append(
+            f"| {r['language']} | {r['split']} | {r['compound']} | {r['gold']} | {r['pred']} | {sent} |"
+        )
+    return "\n".join(lines)
+
+
+def _sense_report_md(
+    source_label: str,
     sense_mode: str,
     prompt_schemas: dict[str, object],
-    baseline_metrics: dict[str, int | float],
-    advanced_metrics: dict[str, int | float],
+    baseline_by_slice: dict[str, dict],
+    advanced_by_slice: dict[str, dict],
+    baseline_mismatches: list[dict],
+    advanced_mismatches: list[dict],
 ) -> str:
-    advanced_title = "Advanced Prompt (Single-Step)" if sense_mode == "single_step" else "Advanced Prompt (Two-Step)"
+    advanced_title = "Advanced (Single-Step)" if sense_mode == "single_step" else "Advanced (Two-Step)"
     baseline_prompt = str(prompt_schemas["baseline"]).strip()
     if sense_mode == "single_step":
         advanced_prompt_block = (
-            "### Advanced Prompt Schema\n\n"
+            "### Advanced Prompt\n\n"
             "```text\n"
             f"{str(prompt_schemas['advanced']).strip()}\n"
-            "```\n\n"
+            "```\n"
         )
     else:
         advanced_prompt_block = (
-            "### Advanced Prompt Schemas\n\n"
+            "### Advanced Prompts\n\n"
             "#### Scaffold\n\n"
             "```text\n"
             f"{str(prompt_schemas['advanced_scaffold']).strip()}\n"
@@ -610,16 +709,14 @@ def _sense_metrics_markdown(
             "#### Decision\n\n"
             "```text\n"
             f"{str(prompt_schemas['advanced_decision']).strip()}\n"
-            "```\n\n"
+            "```\n"
         )
+    return f"""## Sense Classification Report
 
-    return f"""## Sense Evaluation
-
-Language: `{language}`
-Split: `{split}`
+Source: `{source_label}`
 Advanced mode: `{sense_mode}`
 
-### Baseline Prompt Schema
+### Baseline Prompt
 
 ```text
 {baseline_prompt}
@@ -627,42 +724,59 @@ Advanced mode: `{sense_mode}`
 
 {advanced_prompt_block}
 
-### Baseline Prompt
+### Baseline — metrics by slice
 
-- Accuracy: `{baseline_metrics["accuracy"]:.4f}`
-- Items: `{baseline_metrics["n_items"]}`
+{_metrics_table_md(baseline_by_slice)}
 
-| Gold \\ Pred | idiomatic | literal |
-| --- | ---: | ---: |
-| idiomatic | {baseline_metrics["tp_idiomatic"]} | {baseline_metrics["fn_literal"]} |
-| literal | {baseline_metrics["fp_idiomatic"]} | {baseline_metrics["tn_literal"]} |
+#### Baseline confusion matrix (Total)
 
-### {advanced_title}
+{_confusion_table_md(baseline_by_slice["Total"])}
 
-- Accuracy: `{advanced_metrics["accuracy"]:.4f}`
-- Items: `{advanced_metrics["n_items"]}`
+### {advanced_title} — metrics by slice
 
-| Gold \\ Pred | idiomatic | literal |
-| --- | ---: | ---: |
-| idiomatic | {advanced_metrics["tp_idiomatic"]} | {advanced_metrics["fn_literal"]} |
-| literal | {advanced_metrics["fp_idiomatic"]} | {advanced_metrics["tn_literal"]} |
+{_metrics_table_md(advanced_by_slice)}
+
+#### {advanced_title} confusion matrix (Total)
+
+{_confusion_table_md(advanced_by_slice["Total"])}
+
+### Items the BASELINE prompt got wrong (n={len(baseline_mismatches)})
+
+{_mismatches_table_md(baseline_mismatches)}
+
+### Items the {advanced_title.upper()} prompt got wrong (n={len(advanced_mismatches)})
+
+{_mismatches_table_md(advanced_mismatches)}
 """
 def cmd_evaluate_sense(args):
-    """Evaluate sense classification prompts against gold sentence_type."""
+    """Evaluate sense classification prompts against gold sentence_type.
+
+    Reports accuracy, precision, recall, F1 and confusion matrix for both the
+    baseline and advanced prompts, broken down across Total / EN / PT slices,
+    and lists every item each prompt got wrong.
+    """
     config = Config.from_yaml(args.config)
-    items = load_data(args.language, args.split, config.data)
+    pool = getattr(args, "pool", None)
+    if pool:
+        items = load_pool(pool, config.data)
+        source_label = f"pool:{pool}"
+    else:
+        items = load_data(args.language, args.split, config.data)
+        source_label = f"{args.language}/{args.split}"
     labeled_items = [item for item in items if item.sentence_type in {"idiomatic", "literal"}]
 
     if not labeled_items:
-        print("No gold sentence_type labels available for this split.")
+        print("No gold sentence_type labels available for this source.")
         return
+
+    print(f"Source: {source_label} — {len(labeled_items)} labeled items")
 
     llm = LLMClient(config.model)
     golds = [item.sentence_type for item in labeled_items]
-    baseline_preds = []
-    advanced_preds = []
+    baseline_preds: list[str] = []
+    advanced_preds: list[str] = []
 
-    for item in tqdm(labeled_items, desc=f"Sense eval {args.language}/{args.split}"):
+    for item in tqdm(labeled_items, desc=f"Sense eval {source_label}"):
         baseline_preds.append(classify_sense_baseline(item.compound, item.sentence, llm, item.language))
         if args.sense_mode == "single_step":
             advanced_preds.append(
@@ -671,46 +785,52 @@ def cmd_evaluate_sense(args):
         else:
             advanced_preds.append(classify_sense(item.compound, item.sentence, llm, item.language).sense)
 
-    baseline_metrics = _sense_metrics(baseline_preds, golds)
-    advanced_metrics = _sense_metrics(advanced_preds, golds)
-    prompt_schemas = get_sense_prompt_schemas(args.language, args.sense_mode)
+    baseline_by_slice = _sense_metrics_by_language(labeled_items, baseline_preds, golds)
+    advanced_by_slice = _sense_metrics_by_language(labeled_items, advanced_preds, golds)
+    baseline_mismatches = _collect_mismatches(labeled_items, baseline_preds, golds)
+    advanced_mismatches = _collect_mismatches(labeled_items, advanced_preds, golds)
+    # Prompt schemas: schemas vary per language (PT defs differ from EN), so
+    # pick a representative one. For mixed pools we show the EN version in the
+    # report header; PT-specific text is identical in structure.
+    schema_lang = labeled_items[0].language if pool else args.language
+    prompt_schemas = get_sense_prompt_schemas(schema_lang, args.sense_mode)
 
-    _print_sense_metrics("Baseline Prompt", baseline_metrics)
+    _print_sense_block("Baseline Prompt", baseline_by_slice)
     advanced_title = (
-        "Advanced Prompt (Single-Step)"
-        if args.sense_mode == "single_step"
-        else "Advanced Prompt (Two-Step)"
+        "Advanced (Single-Step)" if args.sense_mode == "single_step" else "Advanced (Two-Step)"
     )
-    _print_sense_metrics(advanced_title, advanced_metrics)
+    _print_sense_block(advanced_title, advanced_by_slice)
+
+    print(f"\nMismatches — Baseline: {len(baseline_mismatches)}    {advanced_title}: {len(advanced_mismatches)}")
 
     if args.verbose:
         print("\nPer-item predictions")
         for item, gold, base_pred, adv_pred in zip(labeled_items, golds, baseline_preds, advanced_preds):
-            print(
-                f"  {item.compound:30s} gold={gold:9s} baseline={base_pred:9s} advanced={adv_pred:9s}"
-            )
+            print(f"  [{item.language}] {item.compound:30s} gold={gold:9s} base={base_pred:9s} adv={adv_pred:9s}")
 
     if args.output:
         out_path = Path(args.output)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
-            "language": args.language,
-            "split": args.split,
+            "source": source_label,
             "sense_mode": args.sense_mode,
             "prompt_schemas": prompt_schemas,
-            "baseline": baseline_metrics,
-            "advanced": advanced_metrics,
+            "baseline_by_slice": baseline_by_slice,
+            "advanced_by_slice": advanced_by_slice,
+            "baseline_mismatches": baseline_mismatches,
+            "advanced_mismatches": advanced_mismatches,
         }
-        out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         md_path = out_path.with_suffix(".md")
         md_path.write_text(
-            _sense_metrics_markdown(
-                args.language,
-                args.split,
+            _sense_report_md(
+                source_label,
                 args.sense_mode,
                 prompt_schemas,
-                baseline_metrics,
-                advanced_metrics,
+                baseline_by_slice,
+                advanced_by_slice,
+                baseline_mismatches,
+                advanced_mismatches,
             ),
             encoding="utf-8",
         )
@@ -765,10 +885,11 @@ def main():
     p = subparsers.add_parser("evaluate-sense", help="Evaluate PIE sense classification prompts")
     p.add_argument("--language", default="EN")
     p.add_argument("--split", default="dev")
+    p.add_argument("--pool", choices=sorted(POOLS), help="Use a named EN+PT pool (overrides --language/--split)")
     p.add_argument("--config", default="config.yaml")
-    p.add_argument("--sense-mode", default="two_step", choices=["single_step", "two_step"])
+    p.add_argument("--sense-mode", default="single_step", choices=["single_step", "two_step"])
     p.add_argument("--verbose", action="store_true")
-    p.add_argument("--output", help="Output JSON path for sense evaluation summary")
+    p.add_argument("--output", help="Output JSON path; .md companion report is also written")
     p.set_defaults(func=cmd_evaluate_sense)
 
     # ablation
