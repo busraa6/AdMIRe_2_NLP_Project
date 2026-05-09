@@ -563,9 +563,21 @@ def cmd_submit(args):
 
     print(f"Generating submissions for {len(languages)} languages with config: {args.ablation}")
 
+    precomputed_dir = (
+        Path(args.precomputed_dir) if getattr(args, "precomputed_dir", None) else None
+    )
+
     for lang in languages:
         items = load_data(lang, "test", config.data)
-        runner = PipelineRunner(config)
+        # Locate per-language precomputed TSV if a directory was provided.
+        pre_path: Path | None = None
+        if precomputed_dir is not None:
+            candidate = precomputed_dir / f"{lang}.tsv"
+            if candidate.exists():
+                pre_path = candidate
+            else:
+                print(f"  [warn] no precomputed TSV at {candidate}; doing live LLM calls for {lang}")
+        runner = PipelineRunner(config, precomputed_path=pre_path)
         predictions = runner.run(items, desc=lang)
         out_path = output_dir / f"submission_{lang}.tsv"
         write_submission(items, predictions, out_path)
@@ -1055,6 +1067,7 @@ def main():
     p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
     p.add_argument("--paraphrase-mode", choices=["single_step", "two_step"], help="Paraphrase generation mode")
     p.add_argument("--output-dir", default="submissions")
+    p.add_argument("--precomputed-dir", help="Directory containing per-language Phase 1+2 TSVs named <Language>.tsv")
     p.set_defaults(func=cmd_submit)
 
     args = parser.parse_args()
