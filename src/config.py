@@ -82,6 +82,15 @@ ABLATION_CONFIGS = {
         use_distractor_detection=False,
         use_llm_refinement=False,
     ),
+    # Phase 0, 50/50 caption-image fusion: same baseline but α=0.5 to quantify
+    # the cost of mixing machine-generated captions into the candidate vector.
+    "baseline_mix": PipelineConfig(
+        alpha=0.5,
+        baseline_query_mode="sentence",
+        use_semantic_axis=False,
+        use_distractor_detection=False,
+        use_llm_refinement=False,
+    ),
     # Phase 0, strong: paraphrase query (only when sense=idiomatic), image-only.
     # This is the apples-to-apples baseline for the axis pipeline.
     "baseline_paraphrase": PipelineConfig(
