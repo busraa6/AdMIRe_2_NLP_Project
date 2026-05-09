@@ -16,7 +16,8 @@ Context sentence: "{sentence}"
 
 In this sentence, "{compound}" is used in its CONVENTIONAL (idiomatic) meaning — the fixed sense native speakers attach to the multi-word phrase, NOT a compositional reading of the individual words.
 
-Plain paraphrase of what the speaker means: "{paraphrase}"
+A paraphrase of the sentence — with "{compound}" rewritten as its plain conventional meaning — is:
+"{paraphrase}"
 
 Visual cues for the correct (idiomatic) reading:
 {figurative_cues}
