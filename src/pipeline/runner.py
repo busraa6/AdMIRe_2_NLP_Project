@@ -53,6 +53,11 @@ class PipelineRunner:
             else:
                 self.llm = LLMClient(config.model)
 
+        # Phase 5 needs a live LLM client even when Phases 1+2 are precomputed.
+        # Without this the rank-1 refinement was silently skipping the LLM call.
+        if config.pipeline.use_llm_refinement and self.llm is None:
+            self.llm = LLMClient(config.model)
+
     def _warm_split_cache(
         self, items: list[DataItem], pool_label: str | None = None,
     ) -> None:
