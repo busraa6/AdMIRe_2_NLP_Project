@@ -165,6 +165,7 @@ class PipelineRunner:
             return rank_with_clustering(
                 item, projections, distractor_idx, sense, self.llm,
                 use_llm_refinement=True,
+                paraphrase=context_text,
             )
         return rank_by_projection(item, projections, sense, distractor_idx)
 

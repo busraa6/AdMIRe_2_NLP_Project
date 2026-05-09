@@ -9,17 +9,42 @@ from src.models.llm import LLMClient
 from src.pipeline.sense import SenseAnalysis
 
 
-_RANK1_PROMPT = """You are ranking images by how well they depict the meaning of an expression.
+_RANK1_PROMPT_IDIOMATIC = """You are ranking images by how well they depict an expression's meaning.
 
 Expression: "{compound}"
-Context: "{sentence}"
-The expression is used {sense}ly.
+Context sentence: "{sentence}"
 
-Two candidate images (described by their captions):
+In this sentence, "{compound}" is used in its CONVENTIONAL (idiomatic) meaning — the fixed sense native speakers attach to the multi-word phrase, NOT a compositional reading of the individual words.
+
+Plain paraphrase of what the speaker means: "{paraphrase}"
+
+Visual cues for the correct (idiomatic) reading:
+{figurative_cues}
+
+Two candidate images (described by their machine-generated captions):
 A) {caption_a}
 B) {caption_b}
 
-Which image BETTER depicts the {sense} meaning of "{compound}" in context? Respond with JSON: {{"choice": "A" or "B"}}"""
+Which caption better matches the idiomatic meaning above?
+Return JSON: {{"choice": "A" or "B"}}"""
+
+
+_RANK1_PROMPT_LITERAL = """You are ranking images by how well they depict an expression's meaning.
+
+Expression: "{compound}"
+Context sentence: "{sentence}"
+
+In this sentence, "{compound}" is used LITERALLY — either compositionally (the words mean what they say individually) or as a metaphorical extension to a different referent — NOT the conventional fixed-expression sense.
+
+Visual cues for the correct (literal / compositional) reading:
+{literal_cues}
+
+Two candidate images (described by their machine-generated captions):
+A) {caption_a}
+B) {caption_b}
+
+Which caption better matches the literal meaning above?
+Return JSON: {{"choice": "A" or "B"}}"""
 
 
 def rank_with_clustering(
@@ -29,6 +54,8 @@ def rank_with_clustering(
     sense: SenseAnalysis,
     llm: LLMClient | None,
     use_llm_refinement: bool = True,
+    *,
+    paraphrase: str = "",
 ) -> list[str]:
     """Rank candidates using axis projection, clustering, and optional LLM refinement.
 
@@ -71,15 +98,27 @@ def rank_with_clustering(
     # LLM rank-1 refinement within primary cluster
     if use_llm_refinement and llm is not None and len(primary) == 2:
         idx_a, idx_b = primary[0], primary[1]
-        prompt = _RANK1_PROMPT.format(
-            compound=item.compound,
-            sentence=item.sentence,
-            sense=sense.sense,
-            caption_a=item.candidates[idx_a].caption,
-            caption_b=item.candidates[idx_b].caption,
-        )
+        if sense.sense == "idiomatic":
+            cues_text = "\n".join(f"- {c}" for c in sense.figurative_cues) or "- (none)"
+            prompt = _RANK1_PROMPT_IDIOMATIC.format(
+                compound=item.compound,
+                sentence=item.sentence,
+                paraphrase=paraphrase or item.sentence,
+                figurative_cues=cues_text,
+                caption_a=item.candidates[idx_a].caption,
+                caption_b=item.candidates[idx_b].caption,
+            )
+        else:  # literal — paraphrase is just the original sentence, omit it
+            cues_text = "\n".join(f"- {c}" for c in sense.literal_cues) or "- (none)"
+            prompt = _RANK1_PROMPT_LITERAL.format(
+                compound=item.compound,
+                sentence=item.sentence,
+                literal_cues=cues_text,
+                caption_a=item.candidates[idx_a].caption,
+                caption_b=item.candidates[idx_b].caption,
+            )
         try:
-            result = llm.generate_json(prompt, cache_name="rank1_refine")
+            result = llm.generate_json(prompt, cache_name="rank1_refine_v2")
             choice = result.get("choice", "A")
             if choice == "B":
                 primary = [idx_b, idx_a]
