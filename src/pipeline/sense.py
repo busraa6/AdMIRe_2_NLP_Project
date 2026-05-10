@@ -50,45 +50,6 @@ A pergunta decisiva: o falante usa o sentido CONVENCIONAL fixo da expressão mul
 
 # --- EN prompts --------------------------------------------------------------
 
-_SENSE_SCAFFOLD_PROMPT_EN = """You are an expert linguist analyzing potentially idiomatic expressions (PIEs).
-
-Expression: "{compound}"
-Context sentence: "{sentence}"
-
-{definitions}
-
-Before deciding the final sense, list both possible readings.
-
-Return JSON with keys:
-- "literal_exemplars": 3-4 short phrases showing the LITERAL (compositional or metaphorically-extended) reading of "{compound}".
-- "literal_cues": 2-3 visual descriptions of an image depicting the LITERAL reading.
-- "figurative_cues": 2-3 visual descriptions of an image depicting the IDIOMATIC reading (the conventional fixed sense).
-
-Do not decide the final sense yet."""
-
-
-_SENSE_DECISION_PROMPT_EN = """You are an expert linguist deciding the sense of a potentially idiomatic expression.
-
-Expression: "{compound}"
-Context sentence: "{sentence}"
-
-{definitions}
-
-Literal exemplars (compositional / extended readings):
-{literal_exemplars}
-
-Visual cues for the LITERAL reading:
-{literal_cues}
-
-Visual cues for the IDIOMATIC reading (conventional fixed sense):
-{figurative_cues}
-
-Decide which reading the sentence actually expresses. If the speaker means the conventional fixed sense of the multi-word phrase, answer "idiomatic". Otherwise answer "literal".
-
-Return JSON with one key only:
-{{"sense": "idiomatic" or "literal"}}"""
-
-
 _SENSE_SINGLE_STEP_PROMPT_EN = """You are an expert linguist analyzing potentially idiomatic expressions (PIEs).
 
 Expression: "{compound}"
@@ -117,45 +78,6 @@ Return JSON with one key only:
 
 
 # --- PT prompts --------------------------------------------------------------
-
-_SENSE_SCAFFOLD_PROMPT_PT = """Você é um linguista especialista analisando expressões potencialmente idiomáticas (PIEs).
-
-Expressão: "{compound}"
-Frase de contexto: "{sentence}"
-
-{definitions}
-
-Antes de decidir o sentido final, liste as duas leituras possíveis.
-
-Retorne JSON com as chaves:
-- "literal_exemplars": 3-4 frases curtas mostrando a leitura LITERAL (composicional ou metaforicamente estendida) de "{compound}".
-- "literal_cues": 2-3 descrições visuais de uma imagem retratando a leitura LITERAL.
-- "figurative_cues": 2-3 descrições visuais de uma imagem retratando a leitura IDIOMÁTICA (sentido convencional fixo).
-
-Ainda não decida o sentido final."""
-
-
-_SENSE_DECISION_PROMPT_PT = """Você é um linguista especialista decidindo o sentido de uma expressão potencialmente idiomática.
-
-Expressão: "{compound}"
-Frase de contexto: "{sentence}"
-
-{definitions}
-
-Exemplos literais (leituras composicionais / estendidas):
-{literal_exemplars}
-
-Pistas visuais para a leitura LITERAL:
-{literal_cues}
-
-Pistas visuais para a leitura IDIOMÁTICA (sentido convencional fixo):
-{figurative_cues}
-
-Decida qual leitura a frase realmente expressa. Se o falante usa o sentido convencional fixo da expressão multi-palavra, responda "idiomatic". Caso contrário, responda "literal".
-
-Retorne JSON com apenas uma chave:
-{{"sense": "idiomatic" or "literal"}}"""
-
 
 _SENSE_SINGLE_STEP_PROMPT_PT = """Você é um linguista especialista analisando expressões potencialmente idiomáticas (PIEs).
 
@@ -188,28 +110,20 @@ def _prompt_language(language: str) -> str:
     return "PT" if language.upper() == "PT" else "EN"
 
 
-def get_sense_prompt_schemas(language: str, sense_mode: str) -> dict[str, str]:
+def get_sense_prompt_schemas(language: str) -> dict[str, str]:
+    """Return the baseline + advanced single-step sense prompts for `language`.
+
+    Baseline is intentionally minimal — used as the control the advanced
+    (definition-aware) prompt is measured against during sense evaluation.
+    """
     lang = _prompt_language(language)
     defs = _SENSE_DEFINITIONS_PT if lang == "PT" else _SENSE_DEFINITIONS_EN
-    # Pre-inject the {definitions} block; downstream callers only fill in
-    # {compound}, {sentence}, and (for the decision step) the cue fields.
-    # Baseline kept intentionally minimal — used as the control prompt that
-    # the advanced (definition-aware) prompts are compared against.
-    payload = {
+    return {
         "baseline": _BASELINE_SENSE_PROMPT_PT if lang == "PT" else _BASELINE_SENSE_PROMPT_EN,
-    }
-    if sense_mode == "single_step":
-        payload["advanced"] = (
+        "advanced": (
             _SENSE_SINGLE_STEP_PROMPT_PT if lang == "PT" else _SENSE_SINGLE_STEP_PROMPT_EN
-        ).replace("{definitions}", defs)
-    else:
-        payload["advanced_scaffold"] = (
-            _SENSE_SCAFFOLD_PROMPT_PT if lang == "PT" else _SENSE_SCAFFOLD_PROMPT_EN
-        ).replace("{definitions}", defs)
-        payload["advanced_decision"] = (
-            _SENSE_DECISION_PROMPT_PT if lang == "PT" else _SENSE_DECISION_PROMPT_EN
-        ).replace("{definitions}", defs)
-    return payload
+        ).replace("{definitions}", defs),
+    }
 
 
 def normalize_sense_label(value: str | None) -> str:
@@ -226,50 +140,16 @@ def classify_sense(
     compound: str, sentence: str, llm: LLMClient, language: str = "EN",
     *, trace: dict | None = None,
 ) -> SenseAnalysis:
-    """Two-stage sense classification with literal-first scaffolding.
+    """Single-call advanced sense classification.
 
-    If `trace` is provided, populated with prompts and parsed responses for both
-    stages (used by precompute.py to dump human-readable TSVs).
+    Returns a SenseAnalysis with `sense` label plus literal exemplars, literal
+    cues, and figurative cues — all consumed downstream (Phase 3 axis, Phase 4
+    anchor distractor, Phase 5 LLM refinement).
+
+    If `trace` is provided, populated with the prompt and parsed response so
+    precompute.py can dump them to a human-readable TSV.
     """
-    schemas = get_sense_prompt_schemas(language, "two_step")
-    scaffold_prompt = schemas["advanced_scaffold"].format(compound=compound, sentence=sentence)
-    scaffold = llm.generate_json(scaffold_prompt, cache_name="sense_scaffold")
-
-    literal_exemplars = scaffold.get("literal_exemplars", [])
-    literal_cues = scaffold.get("literal_cues", [])
-    figurative_cues = scaffold.get("figurative_cues", [])
-
-    decision_prompt = schemas["advanced_decision"].format(
-        compound=compound,
-        sentence=sentence,
-        literal_exemplars="\n".join(f"- {x}" for x in literal_exemplars) or "-",
-        literal_cues="\n".join(f"- {x}" for x in literal_cues) or "-",
-        figurative_cues="\n".join(f"- {x}" for x in figurative_cues) or "-",
-    )
-    decision = llm.generate_json(decision_prompt, cache_name="sense_decision")
-
-    if trace is not None:
-        trace.update({
-            "scaffold_prompt": scaffold_prompt,
-            "scaffold_response": scaffold,
-            "decision_prompt": decision_prompt,
-            "decision_response": decision,
-        })
-
-    return SenseAnalysis(
-        sense=normalize_sense_label(decision.get("sense", "idiomatic")),
-        literal_exemplars=literal_exemplars,
-        literal_cues=literal_cues,
-        figurative_cues=figurative_cues,
-    )
-
-
-def classify_sense_single_step(
-    compound: str, sentence: str, llm: LLMClient, language: str = "EN",
-    *, trace: dict | None = None,
-) -> SenseAnalysis:
-    """Single-call advanced sense classification."""
-    prompt = get_sense_prompt_schemas(language, "single_step")["advanced"].format(
+    prompt = get_sense_prompt_schemas(language)["advanced"].format(
         compound=compound,
         sentence=sentence,
     )
@@ -292,8 +172,8 @@ def classify_sense_single_step(
 def classify_sense_baseline(
     compound: str, sentence: str, llm: LLMClient, language: str = "EN"
 ) -> str:
-    """Minimal sense classification prompt for baseline comparison."""
-    prompt = get_sense_prompt_schemas(language, "single_step")["baseline"].format(
+    """Minimal sense classification prompt — the control for sense evaluation."""
+    prompt = get_sense_prompt_schemas(language)["baseline"].format(
         compound=compound,
         sentence=sentence,
     )

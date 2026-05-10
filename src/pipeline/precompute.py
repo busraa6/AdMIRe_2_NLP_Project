@@ -9,9 +9,9 @@ Why this exists:
 
 Design:
     Calls the canonical pipeline functions (`classify_sense`,
-    `classify_sense_single_step`, `generate_context`) with a `trace` dict so
-    we capture every prompt + parsed response without duplicating prompt
-    construction. If those functions change, this module follows automatically.
+    `generate_context`) with a `trace` dict so we capture every prompt and
+    parsed response without duplicating prompt construction. If those
+    functions change, this module follows automatically.
 """
 
 from __future__ import annotations
@@ -25,11 +25,7 @@ from tqdm import tqdm
 from src.data.loader import DataItem
 from src.models.llm import LLMClient
 from src.pipeline.context import generate_context
-from src.pipeline.sense import (
-    SenseAnalysis,
-    classify_sense,
-    classify_sense_single_step,
-)
+from src.pipeline.sense import SenseAnalysis, classify_sense
 
 
 def _dumps(obj) -> str:
@@ -41,33 +37,23 @@ def precompute_llm_outputs(
     items: list[DataItem],
     llm: LLMClient,
     desc: str = "Precomputing",
-    paraphrase_mode: str = "two_step",
-    sense_mode: str = "two_step",
 ) -> pd.DataFrame:
     """Run Phases 1-2 on all items and collect results into a DataFrame."""
     rows = []
     for item in tqdm(items, desc=desc):
         sense_trace: dict = {}
-        if sense_mode == "single_step":
-            sense = classify_sense_single_step(
-                item.compound, item.sentence, llm, item.language, trace=sense_trace,
-            )
-        else:
-            sense = classify_sense(
-                item.compound, item.sentence, llm, item.language, trace=sense_trace,
-            )
+        sense = classify_sense(
+            item.compound, item.sentence, llm, item.language, trace=sense_trace,
+        )
 
         ctx_trace: dict = {}
         paraphrase = generate_context(
-            item.compound, item.sentence, sense, llm,
-            paraphrase_mode, item.language, trace=ctx_trace,
+            item.compound, item.sentence, sense, llm, item.language, trace=ctx_trace,
         )
 
         rows.append({
             "compound": item.compound,
             "sentence": item.sentence,
-            "sense_mode": sense_mode,
-            "paraphrase_mode": paraphrase_mode,
             # Phase 1 parsed
             "sense": sense.sense,
             "literal_exemplars": _dumps(sense.literal_exemplars),

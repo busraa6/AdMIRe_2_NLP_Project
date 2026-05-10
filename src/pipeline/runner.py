@@ -19,7 +19,7 @@ from src.pipeline.embedding_cache import load_or_compute_split_embeddings
 from src.pipeline.precompute import load_llm_outputs
 from src.pipeline.projection import compute_projections
 from src.pipeline.ranking import rank_by_projection, rank_with_clustering
-from src.pipeline.sense import classify_sense, classify_sense_single_step
+from src.pipeline.sense import classify_sense
 
 
 @dataclass
@@ -105,13 +105,9 @@ class PipelineRunner:
         if self._precomputed and key in self._precomputed:
             cached = self._precomputed[key]
             return cached["sense"], cached["paraphrase"]
-        pcfg = self.config.pipeline
-        if pcfg.sense_mode == "single_step":
-            sense = classify_sense_single_step(item.compound, item.sentence, self.llm, item.language)
-        else:
-            sense = classify_sense(item.compound, item.sentence, self.llm, item.language)
+        sense = classify_sense(item.compound, item.sentence, self.llm, item.language)
         paraphrase = generate_context(
-            item.compound, item.sentence, sense, self.llm, pcfg.paraphrase_mode, item.language,
+            item.compound, item.sentence, sense, self.llm, item.language,
         )
         return sense, paraphrase
 

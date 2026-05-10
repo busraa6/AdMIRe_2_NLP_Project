@@ -30,7 +30,6 @@ from src.pipeline.context import generate_context
 from src.pipeline.sense import (
     classify_sense,
     classify_sense_baseline,
-    classify_sense_single_step,
     get_sense_prompt_schemas,
 )
 from tqdm import tqdm
@@ -66,19 +65,9 @@ def _load_or_generate_paraphrase_texts(
             context_texts.append(precomputed[key]["paraphrase"])
             continue
 
-        if config.pipeline.sense_mode == "single_step":
-            sense = classify_sense_single_step(item.compound, item.sentence, llm, item.language)
-        else:
-            sense = classify_sense(item.compound, item.sentence, llm, item.language)
+        sense = classify_sense(item.compound, item.sentence, llm, item.language)
         context_texts.append(
-            generate_context(
-                item.compound,
-                item.sentence,
-                sense,
-                llm,
-                config.pipeline.paraphrase_mode,
-                item.language,
-            )
+            generate_context(item.compound, item.sentence, sense, llm, item.language)
         )
     return context_texts, "precomputed" if precomputed is not None else "llm"
 
@@ -92,10 +81,6 @@ def cmd_baseline(args):
         config.pipeline.alpha = args.alpha
     if args.query_mode is not None:
         config.pipeline.baseline_query_mode = args.query_mode
-    if args.sense_mode is not None:
-        config.pipeline.sense_mode = args.sense_mode
-    if args.paraphrase_mode is not None:
-        config.pipeline.paraphrase_mode = args.paraphrase_mode
     items = load_data(args.language, args.split, config.data)
     print(f"Loaded {len(items)} items for {args.language}/{args.split}")
     print(f"Alpha: {config.pipeline.alpha}")
@@ -127,11 +112,7 @@ def cmd_baseline(args):
             "paraphrase",
             runner.encoder,
             config.model,
-            extra_meta={
-                "query_mode": "paraphrase",
-                "sense_mode": config.pipeline.sense_mode,
-                "paraphrase_mode": config.pipeline.paraphrase_mode,
-            },
+            extra_meta={"query_mode": "paraphrase"},
         )
         print(f"Paraphrase cache: {paraphrase_cache_source}")
 
@@ -205,10 +186,6 @@ def cmd_run(args):
     _apply_model_overrides(args, config)
     if args.ablation in ABLATION_CONFIGS:
         config.pipeline = ABLATION_CONFIGS[args.ablation]
-        if args.sense_mode is not None:
-            config.pipeline.sense_mode = args.sense_mode
-        if args.paraphrase_mode is not None:
-            config.pipeline.paraphrase_mode = args.paraphrase_mode
         if getattr(args, "alpha", None) is not None:
             config.pipeline.alpha = args.alpha
         if getattr(args, "beta", None) is not None:
@@ -387,10 +364,6 @@ def cmd_ablation(args):
     """Run all ablation configs and report metrics across language/sense slices."""
     config = Config.from_yaml(args.config)
     _apply_model_overrides(args, config)
-    if args.sense_mode is not None:
-        config.pipeline.sense_mode = args.sense_mode
-    if args.paraphrase_mode is not None:
-        config.pipeline.paraphrase_mode = args.paraphrase_mode
     pool = getattr(args, "pool", None)
     if pool:
         items = load_pool(pool, config.data)
@@ -434,10 +407,6 @@ def cmd_ablation(args):
 def cmd_precompute(args):
     """Precompute LLM outputs (Phases 1-2) and save to readable TSV."""
     config = Config.from_yaml(args.config)
-    if args.paraphrase_mode is not None:
-        config.pipeline.paraphrase_mode = args.paraphrase_mode
-    if args.sense_mode is not None:
-        config.pipeline.sense_mode = args.sense_mode
     pool = getattr(args, "pool", None)
     if pool:
         items = load_pool(pool, config.data)
@@ -448,13 +417,7 @@ def cmd_precompute(args):
     print(f"Loaded {len(items)} items for {source_label}")
 
     llm = LLMClient(config.model)
-    df = precompute_llm_outputs(
-        items,
-        llm,
-        desc=f"Precompute {source_label}",
-        paraphrase_mode=config.pipeline.paraphrase_mode,
-        sense_mode=config.pipeline.sense_mode,
-    )
+    df = precompute_llm_outputs(items, llm, desc=f"Precompute {source_label}")
 
     out = Path(args.output)
     save_llm_outputs(df, out)
@@ -552,10 +515,6 @@ def cmd_submit(args):
     _apply_model_overrides(args, config)
     if args.ablation in ABLATION_CONFIGS:
         config.pipeline = ABLATION_CONFIGS[args.ablation]
-        if args.sense_mode is not None:
-            config.pipeline.sense_mode = args.sense_mode
-        if args.paraphrase_mode is not None:
-            config.pipeline.paraphrase_mode = args.paraphrase_mode
 
     languages = config.data.test_languages()
     output_dir = Path(args.output_dir)
@@ -632,10 +591,6 @@ def cmd_cache_paraphrase_embeddings(args):
     """Precompute and persist paraphrase-query SigLIP embeddings."""
     config = Config.from_yaml(args.config)
     _apply_model_overrides(args, config)
-    if args.sense_mode is not None:
-        config.pipeline.sense_mode = args.sense_mode
-    if args.paraphrase_mode is not None:
-        config.pipeline.paraphrase_mode = args.paraphrase_mode
 
     items = load_data(args.language, args.split, config.data)
     print(f"Loaded {len(items)} items for {args.language}/{args.split}")
@@ -655,11 +610,7 @@ def cmd_cache_paraphrase_embeddings(args):
         "paraphrase",
         runner.encoder,
         config.model,
-        extra_meta={
-            "query_mode": "paraphrase",
-            "sense_mode": config.pipeline.sense_mode,
-            "paraphrase_mode": config.pipeline.paraphrase_mode,
-        },
+        extra_meta={"query_mode": "paraphrase"},
     )
     print(f"Paraphrase cache: {cache_source}")
     print(f"Paraphrase cache dir: {cache_dir}")
@@ -791,38 +742,22 @@ def _mismatches_table_md(rows: list[dict]) -> str:
 
 def _sense_report_md(
     source_label: str,
-    sense_mode: str,
     prompt_schemas: dict[str, object],
     baseline_by_slice: dict[str, dict],
     advanced_by_slice: dict[str, dict],
     baseline_mismatches: list[dict],
     advanced_mismatches: list[dict],
 ) -> str:
-    advanced_title = "Advanced (Single-Step)" if sense_mode == "single_step" else "Advanced (Two-Step)"
     baseline_prompt = str(prompt_schemas["baseline"]).strip()
-    if sense_mode == "single_step":
-        advanced_prompt_block = (
-            "### Advanced Prompt\n\n"
-            "```text\n"
-            f"{str(prompt_schemas['advanced']).strip()}\n"
-            "```\n"
-        )
-    else:
-        advanced_prompt_block = (
-            "### Advanced Prompts\n\n"
-            "#### Scaffold\n\n"
-            "```text\n"
-            f"{str(prompt_schemas['advanced_scaffold']).strip()}\n"
-            "```\n\n"
-            "#### Decision\n\n"
-            "```text\n"
-            f"{str(prompt_schemas['advanced_decision']).strip()}\n"
-            "```\n"
-        )
+    advanced_prompt_block = (
+        "### Advanced Prompt\n\n"
+        "```text\n"
+        f"{str(prompt_schemas['advanced']).strip()}\n"
+        "```\n"
+    )
     return f"""## Sense Classification Report
 
 Source: `{source_label}`
-Advanced mode: `{sense_mode}`
 
 ### Baseline Prompt
 
@@ -840,11 +775,11 @@ Advanced mode: `{sense_mode}`
 
 {_confusion_table_md(baseline_by_slice["Total"])}
 
-### {advanced_title} — metrics by slice
+### Advanced — metrics by slice
 
 {_metrics_table_md(advanced_by_slice)}
 
-#### {advanced_title} confusion matrix (Total)
+#### Advanced confusion matrix (Total)
 
 {_confusion_table_md(advanced_by_slice["Total"])}
 
@@ -852,7 +787,7 @@ Advanced mode: `{sense_mode}`
 
 {_mismatches_table_md(baseline_mismatches)}
 
-### Items the {advanced_title.upper()} prompt got wrong (n={len(advanced_mismatches)})
+### Items the ADVANCED prompt got wrong (n={len(advanced_mismatches)})
 
 {_mismatches_table_md(advanced_mismatches)}
 """
@@ -886,30 +821,19 @@ def cmd_evaluate_sense(args):
 
     for item in tqdm(labeled_items, desc=f"Sense eval {source_label}"):
         baseline_preds.append(classify_sense_baseline(item.compound, item.sentence, llm, item.language))
-        if args.sense_mode == "single_step":
-            advanced_preds.append(
-                classify_sense_single_step(item.compound, item.sentence, llm, item.language).sense
-            )
-        else:
-            advanced_preds.append(classify_sense(item.compound, item.sentence, llm, item.language).sense)
+        advanced_preds.append(classify_sense(item.compound, item.sentence, llm, item.language).sense)
 
     baseline_by_slice = _sense_metrics_by_language(labeled_items, baseline_preds, golds)
     advanced_by_slice = _sense_metrics_by_language(labeled_items, advanced_preds, golds)
     baseline_mismatches = _collect_mismatches(labeled_items, baseline_preds, golds)
     advanced_mismatches = _collect_mismatches(labeled_items, advanced_preds, golds)
-    # Prompt schemas: schemas vary per language (PT defs differ from EN), so
-    # pick a representative one. For mixed pools we show the EN version in the
-    # report header; PT-specific text is identical in structure.
     schema_lang = labeled_items[0].language if pool else args.language
-    prompt_schemas = get_sense_prompt_schemas(schema_lang, args.sense_mode)
+    prompt_schemas = get_sense_prompt_schemas(schema_lang)
 
     _print_sense_block("Baseline Prompt", baseline_by_slice)
-    advanced_title = (
-        "Advanced (Single-Step)" if args.sense_mode == "single_step" else "Advanced (Two-Step)"
-    )
-    _print_sense_block(advanced_title, advanced_by_slice)
+    _print_sense_block("Advanced", advanced_by_slice)
 
-    print(f"\nMismatches — Baseline: {len(baseline_mismatches)}    {advanced_title}: {len(advanced_mismatches)}")
+    print(f"\nMismatches — Baseline: {len(baseline_mismatches)}    Advanced: {len(advanced_mismatches)}")
 
     if args.verbose:
         print("\nPer-item predictions")
@@ -921,7 +845,6 @@ def cmd_evaluate_sense(args):
         out_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "source": source_label,
-            "sense_mode": args.sense_mode,
             "prompt_schemas": prompt_schemas,
             "baseline_by_slice": baseline_by_slice,
             "advanced_by_slice": advanced_by_slice,
@@ -933,7 +856,6 @@ def cmd_evaluate_sense(args):
         md_path.write_text(
             _sense_report_md(
                 source_label,
-                args.sense_mode,
                 prompt_schemas,
                 baseline_by_slice,
                 advanced_by_slice,
@@ -958,8 +880,6 @@ def main():
     p.add_argument("--alpha", type=float, help="Caption/image fusion weight (0=image only, 1=caption only)")
     p.add_argument("--query-mode", choices=["sentence", "compound", "paraphrase"], help="Baseline query text")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
-    p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode for paraphrase query")
-    p.add_argument("--paraphrase-mode", choices=["single_step", "two_step"], help="Paraphrase generation mode for paraphrase query")
     p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV for paraphrase query")
     p.add_argument("--output", help="Output TSV path for candidate-level baseline scores")
     p.set_defaults(func=cmd_baseline)
@@ -974,8 +894,6 @@ def main():
     p.add_argument("--alpha", type=float, help="Caption/image fusion weight (overrides ablation default)")
     p.add_argument("--beta", type=float, help="Distractor score: residual vs pairwise weight")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
-    p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
-    p.add_argument("--paraphrase-mode", choices=["single_step", "two_step"], help="Paraphrase generation mode")
     p.add_argument("--output", help="Output TSV path")
     p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV (skips API calls)")
     p.set_defaults(func=cmd_run)
@@ -995,7 +913,6 @@ def main():
     p.add_argument("--split", default="dev")
     p.add_argument("--pool", choices=sorted(POOLS), help="Use a named EN+PT pool (overrides --language/--split)")
     p.add_argument("--config", default="config.yaml")
-    p.add_argument("--sense-mode", default="single_step", choices=["single_step", "two_step"])
     p.add_argument("--verbose", action="store_true")
     p.add_argument("--output", help="Output JSON path; .md companion report is also written")
     p.set_defaults(func=cmd_evaluate_sense)
@@ -1009,8 +926,6 @@ def main():
     p.add_argument("--alpha", type=float, help="α override applied to non-baseline configs (image-only=0)")
     p.add_argument("--beta", type=float, help="β override for distractor score (applied where Phase 4 runs)")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
-    p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
-    p.add_argument("--paraphrase-mode", choices=["single_step", "two_step"], help="Paraphrase generation mode")
     p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV")
     p.set_defaults(func=cmd_ablation)
 
@@ -1031,8 +946,6 @@ def main():
     p.add_argument("--split", default="dev")
     p.add_argument("--pool", choices=sorted(POOLS), help="Use a named EN+PT pool (overrides --language/--split)")
     p.add_argument("--config", default="config.yaml")
-    p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
-    p.add_argument("--paraphrase-mode", choices=["single_step", "two_step"], help="Paraphrase generation mode")
     p.add_argument("--output", default="llm_outputs/EN_dev.tsv", help="Output TSV path")
     p.set_defaults(func=cmd_precompute)
 
@@ -1054,8 +967,6 @@ def main():
     p.add_argument("--split", default="dev")
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
-    p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
-    p.add_argument("--paraphrase-mode", choices=["single_step", "two_step"], help="Paraphrase generation mode")
     p.add_argument("--precomputed", help="Path to precomputed LLM outputs TSV")
     p.set_defaults(func=cmd_cache_paraphrase_embeddings)
 
@@ -1064,8 +975,6 @@ def main():
     p.add_argument("--ablation", default="full", choices=list(ABLATION_CONFIGS))
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--batch-size", type=int, help="SigLIP batch size override")
-    p.add_argument("--sense-mode", choices=["single_step", "two_step"], help="Sense classification mode")
-    p.add_argument("--paraphrase-mode", choices=["single_step", "two_step"], help="Paraphrase generation mode")
     p.add_argument("--output-dir", default="submissions")
     p.add_argument("--precomputed-dir", help="Directory containing per-language Phase 1+2 TSVs named <Language>.tsv")
     p.set_defaults(func=cmd_submit)
