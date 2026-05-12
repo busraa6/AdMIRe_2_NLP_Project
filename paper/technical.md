@@ -90,8 +90,7 @@ YZV405E_2526_Hedgehogs/
 ├── scripts/
 │   ├── precompute_test_languages.py   # loops Phase 1+2 over the 15 test langs
 │   ├── submit_all_ablations.py        # runs `submit` for every interesting config
-│   ├── diagnose_pt_sense.py           # prints PT sense mismatches for inspection
-│   └── summarize_baseline_outputs.py  # generates CSV/MD summaries
+│   └── diagnose_pt_sense.py           # prints PT sense mismatches for inspection
 └── data/                          # 4.5 GB, gitignored
     ├── SubtaskA/{EN,PT}/...       # labelled splits
     └── test/{15 languages}/...    # zero-shot test data

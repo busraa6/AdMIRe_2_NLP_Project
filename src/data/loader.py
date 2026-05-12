@@ -15,18 +15,36 @@ from src.data.paths import get_paths
 def _compound_folder_path(image_dir: Path, compound: str) -> Path:
     """Resolve the on-disk compound folder.
 
-    Some datasets keep apostrophes in folder names, while others replace them
-    with underscores. Prefer the exact compound name, then fall back to the
-    underscore-normalized variant.
+    Folder naming conventions vary across dataset releases \u2014 apostrophes,
+    slashes, colons, and other punctuation get rewritten to underscores by
+    some filesystems. Lookup tries, in order:
+      1. The exact compound name.
+      2. The compound with apostrophes (ASCII and curly) normalised to '_'.
+      3. A scan of every subdirectory of image_dir, comparing on a
+         "lowercased + non-alphanumeric \u2192 _" form. First match wins.
+
+    If nothing matches, returns the exact (non-existent) path so the downstream
+    FileNotFoundError points at the original compound name from the TSV.
     """
     exact = image_dir / compound
     if exact.exists():
         return exact
 
-    normalized = compound.replace("'", "_").replace("\u2019", "_")
-    fallback = image_dir / normalized
+    apos_normalized = compound.replace("'", "_").replace("\u2019", "_")
+    fallback = image_dir / apos_normalized
     if fallback.exists():
         return fallback
+
+    if image_dir.exists():
+        def _flatten(s: str) -> str:
+            # Reduce to alphanumeric-only, lowercased. Different filesystems
+            # disagree on how to rewrite apostrophes, spaces, slashes etc. —
+            # stripping them all uniformly bridges every common convention.
+            return "".join(c for c in s.lower() if c.isalnum())
+        target = _flatten(compound)
+        for sub in image_dir.iterdir():
+            if sub.is_dir() and _flatten(sub.name) == target:
+                return sub
 
     return exact
 

@@ -9,6 +9,14 @@ wheels/
 # Virtual environments
 .venv
 
+# Local API keys / secrets
+.env
+.env.local
+
+# Local Drive snapshot folder (mirrors Drive backup; large and redundant
+# with .llm_cache.db / llm_outputs/ that are already tracked).
+YZV405E_sync/
+
 # Data (too large for git, ~4.5 GB)
 /data/
 Sample Data.zip
