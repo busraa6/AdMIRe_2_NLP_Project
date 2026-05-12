@@ -1,364 +1,228 @@
 # AdMIRe 2 — Multimodal Idiomaticity Ranking
 
-**Team Hedgehogs** | YZV405E 2025–26 | SemEval-2025 Task 1
+**Team Hedgehogs** · YZV405E 2025-26 · MWE-2026 Shared Task
 
-This repository implements a multimodal ranking system for AdMIRe 2 Subtask A.
-Given a context sentence containing a potentially idiomatic expression (PIE) and 5 candidate images, the system ranks the images from best to worst.
+A zero-shot pipeline for AdMIRe 2 Subtask A (Images & Text). Given a
+context sentence containing a Potentially Idiomatic Expression (PIE)
+and 5 candidate images, the system ranks the images from best to worst
+depiction of the PIE's meaning in that sentence.
 
-Training data is available only for English (`EN`) and Brazilian Portuguese (`PT`).
-The multilingual `data/test/` set should be treated as final blind-style zero-shot evaluation only.
+**Headline result on the tune pool (n = 155):** `full` config reaches
+**0.9166 nDCG@5 / 0.7742 Top-1** with the dataset-aligned sense
+prompt + anchor-based distractor + Phase 5 LLM refinement. On the
+held-out pool it generalises to **0.9221 nDCG@5 / 0.8129 Top-1**.
+Detailed numbers are in [`paper/results.md`](paper/results.md).
 
-See also:
-- [plan.md](plan.md)
-- [evaluation_protocol.md](evaluation_protocol.md)
+---
 
-## Current Status
+## Reproducing the paper
 
-Implemented:
-- SigLIP2 baseline with image+caption fusion
-- Split-level SigLIP embedding cache
-- Separate paraphrase-query SigLIP embedding cache
-- LLM sense classification evaluation
-- Two advanced sense modes:
-  - `single_step`
-  - `two_step`
-- Two paraphrase modes:
-  - `single_step`
-  - `two_step`
-- Paraphrase-conditioned baseline query mode
-- Full pipeline phases 0–5
-- Submission generation for multilingual test languages
+The pipeline has six phases (Phase 0 + Phases 1-5). Phases 1-2 (sense
++ paraphrase) are pre-computed once with the LLM and cached as TSVs.
+Phases 3-5 are deterministic given those TSVs and the SigLIP encoder.
 
-Observed so far:
-- On baseline experiments, `alpha=0` (image-only) performed best among the tested baseline fusion values.
-- Sense classification experiments currently compare:
-  - `baseline` prompt
-  - `single_step` advanced prompt
-  - `two_step` advanced prompt
+We commit the precomputed Phase 1+2 outputs in
+[`llm_outputs/`](llm_outputs/), so you can reproduce all reported
+numbers **without paying for any LLM calls** unless you run the `full`
+ablation (which calls the LLM once per item in Phase 5).
 
-## Setup
+### 0. Prerequisites
 
-This project uses [uv](https://docs.astral.sh/uv/) for package management with Python 3.12.
+- Python 3.12
+- A GPU (we used Colab A100; T4 16 GB works)
+- `uv` for dependency management
+  ([install](https://docs.astral.sh/uv/getting-started/installation/))
+- Data (4.5 GB) — see "Getting the data" below
+
+### 1. Clone and install
 
 ```bash
-# Install uv (macOS/Linux)
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# Clone and sync
-git clone https://github.com/itu-itis23-tuncs23/YZV405E_2526_Hedgehogs.git
+git clone <repo-url> YZV405E_2526_Hedgehogs
 cd YZV405E_2526_Hedgehogs
 uv sync
 ```
 
-## Environment Variables
+### 2. Getting the data
 
-For any LLM-based stage, set at least one API key:
+The full dataset is 4.5 GB of images and is **not** in this repo. It
+must be obtained from the shared-task organizers:
 
-```bash
-export GEMINI_API_KEY="your-key"
-export OPENAI_API_KEY="your-key"
+- AdMIRe 2 official data → place under `data/SubtaskA/EN`,
+  `data/SubtaskA/PT`, and `data/test/<language>/` per the official
+  layout.
+
+Expected layout (see [`paper/data_description.md`](paper/data_description.md)
+for the full schema):
+
 ```
-
-Current defaults in [config.yaml](config.yaml):
-- `primary_llm: openai`
-- `openai_model: gpt-5.2`
-- `openai_reasoning_effort: none`
-- `gemini_model: gemini-3-flash-preview`
-- `temperature: 0.0`
-
-## Data Layout
-
-Data is not committed to git.
-
-```text
 data/
 ├── SubtaskA/
-│   ├── EN/
-│   │   ├── Train
-│   │   ├── Dev (Labelled)
-│   │   ├── Test (Labelled)
-│   │   └── Extended Evaluation (Labelled)
-│   └── PT/
-│       ├── Train
-│       ├── Dev (Labelled)
-│       ├── Test (Labelled)
-│       └── Extended Evaluation (Labelled)
-└── test/
-    ├── admire_file/          # multilingual submission TSVs
-    ├── Chinese/
-    ├── Turkish/
-    └── ...
+│   ├── EN/AdMIRe Subtask A {Train,Dev,Test,Extended Evaluation}/...
+│   └── PT/AdMIRe Subtask A PT {Train,Dev,Test,Extended Evaluation}/...
+└── test/<15 zero-shot languages>/
 ```
 
-Important:
-- `SubtaskA` is labeled and should be used for development/evaluation.
-- `data/test` is the multilingual blind-style set and should not be used for tuning.
-- `xeval` is not a fully unseen-concept split; it uses the same PIE inventory with different contexts/images.
-
-## Main Commands
-
-All commands use:
+### 3. Set the LLM key
 
 ```bash
-uv run python main.py <command>
+export OPENAI_API_KEY=sk-...
 ```
 
-This means you should normally run project commands through `uv run`, for example:
+Default model is `gpt-5.2`, reasoning effort `none`. Configure in
+[`config.yaml`](config.yaml).
+
+### 4. Reproduce the tune-pool ablation table
 
 ```bash
-uv run python main.py baseline --language EN --split dev
+uv run python main.py ablation --pool tune --precomputed llm_outputs/tune.tsv
 ```
 
-If dependencies are updated later:
+This loads the **155-item tune pool** (EN xeval + PT xeval), reads the
+precomputed Phase 1+2 outputs, encodes images with SigLIP2 (first run
+encodes, later runs hit the disk cache), and prints the full ablation
+table across Total / EN / PT / Idiomatic / Literal slices.
+
+The `full` config makes a Phase 5 LLM call per item (~155 calls,
+single-step prompt, ~$0.30); the other 8 ablation configs do not.
+
+### 5. Reproduce the held-out check
 
 ```bash
-uv sync
+uv run python main.py ablation --pool heldout --precomputed llm_outputs/heldout.tsv
 ```
 
-### 1. Warm SigLIP Cache
+Same machinery, on the 155-item held-out pool (EN+PT train+dev+test).
 
-Cache a single split:
+### 6. Regenerate the sense-classifier report
 
 ```bash
-uv run python main.py cache-embeddings --language EN --split dev --batch-size 32
+uv run python main.py evaluate-sense --pool tune --output outputs/sense_eval_tune.json
 ```
 
-Cache everything:
+Compares the *basic* control prompt against the *advanced* prompt
+across all 155 tune items, with per-slice precision/recall/F1, full
+confusion matrices, and a complete table of every item each prompt
+got wrong. Writes JSON + Markdown.
+
+### 7. Generate the submission for the 15 zero-shot test languages
+
+Two-step process, both resumable:
 
 ```bash
-uv run python main.py cache-embeddings --all --batch-size 32
+# Phase 1+2 for each test language (~5400 LLM calls, ~$5-10 if not cached)
+uv run python scripts/precompute_test_languages.py
+
+# All 7 ablations × 15 languages = 105 submission TSVs
+uv run python scripts/submit_all_ablations.py
 ```
 
-This writes split-level caches under `.embedding_cache/`.
+Both scripts auto-discover the 15 languages from `data/test/`. The
+SQLite LLM cache means re-runs after a failure are nearly free.
 
-### 2. Baseline Ranking
+The pre-built CodaBench-ready zips (with files renamed to 2-letter
+language codes, no subfolders) are in
+[`submission_zips/`](submission_zips/). The recommended submission
+is `submission_zips/submissions_full_codabench.zip`.
 
-Default baseline uses:
-- SigLIP cosine similarity
-- query text = full sentence
-- candidate = fused caption/image embedding
+---
 
-Examples:
+## Evaluation protocol (locked in)
+
+We use two pools defined in [`src/data/loader.py::POOLS`](src/data/loader.py):
+
+| Pool | Composition | Role |
+|---|---|---|
+| `tune` | EN xeval + PT xeval (155 items) | hyperparameter tuning, prompt iteration, all ablations |
+| `heldout` | EN+PT train+dev+test (155 items) | internal held-out check, touched once |
+
+The pools share the same 100 EN + 55 PT compounds but have **disjoint
+sentences and disjoint candidate image batches**, so heldout is a
+real "same-PIE, new-data" generalisation check.
+
+`data/test/` (15 zero-shot languages, ~2 700 items) is the final
+platform submission target — touched once, via CodaBench.
+
+Full rationale in [`paper/evaluation_protocol.md`](paper/evaluation_protocol.md).
+
+---
+
+## Where to find things
+
+| You want… | Look at… |
+|---|---|
+| Headline numbers, ablation tables, mismatch examples | [`paper/results.md`](paper/results.md) |
+| Every LLM prompt template the system uses | [`paper/prompts.md`](paper/prompts.md) |
+| Problem statement and dataset description | [`paper/problem_definition.md`](paper/problem_definition.md), [`paper/data_description.md`](paper/data_description.md) |
+| End-to-end technical reference for the codebase | [`paper/technical.md`](paper/technical.md) |
+| Locked-in evaluation protocol | [`paper/evaluation_protocol.md`](paper/evaluation_protocol.md) |
+| Design notes for distractor detection ideas | [`distractor_detection_ideas.md`](distractor_detection_ideas.md) |
+| Future-work plan: global figurative axis | [`global_axis_plan.md`](global_axis_plan.md) |
+| Pre-built CodaBench submission zips | [`submission_zips/`](submission_zips/) |
+
+---
+
+## Repository layout
+
+```
+YZV405E_2526_Hedgehogs/
+├── main.py                       # CLI entry point
+├── config.yaml                   # model + pipeline defaults
+├── src/                          # the actual pipeline
+│   ├── config.py                 # Config dataclasses + ABLATION_CONFIGS
+│   ├── data/{loader,paths,submission}.py
+│   ├── models/{encoder,llm}.py
+│   ├── pipeline/                 # phases 0-5 + runner + caches
+│   └── evaluation/metrics.py
+├── scripts/                      # standalone helper scripts
+│   ├── precompute_test_languages.py
+│   ├── submit_all_ablations.py
+│   └── diagnose_pt_sense.py
+├── paper/                        # writeup-ready docs (see table above)
+├── llm_outputs/                  # committed Phase 1+2 cache
+│   ├── tune.tsv
+│   └── heldout.tsv
+├── outputs/                      # sense_eval reports
+├── submission_zips/              # pre-built CodaBench zips
+├── data/                         # 4.5 GB, NOT in git — see "Getting the data"
+├── teammates/                    # parallel implementations (not part of the system)
+└── proposal.pdf                  # original project proposal
+```
+
+---
+
+## Available CLI commands
 
 ```bash
-uv run python main.py baseline --language EN --split dev --alpha 0
-uv run python main.py baseline --language EN --split dev --alpha 0.5
-uv run python main.py baseline --language EN --split dev --alpha 1
+uv run python main.py <command> --help
 ```
 
-Meaning of `alpha`:
-- `0` = image-only
-- `0.5` = equal fusion
-- `1` = caption-only
+| Command | Purpose |
+|---|---|
+| `baseline` | Run Phase 0 only on a single split. |
+| `run` | Run a chosen ablation on a split or pool, optionally write predictions to TSV. |
+| `ablation` | Run all configs on a split or pool; print per-slice comparison + sense classifier accuracy. |
+| `sweep-beta` | Fast β sweep for the residual-based distractor. |
+| `precompute` | Run Phases 1+2, dump prompts/responses to a human-readable TSV. |
+| `evaluate-sense` | Compare basic vs advanced sense prompts; full mismatch tables in JSON + Markdown. |
+| `submit` | Generate per-language submission TSVs from `data/test/`. |
+| `evaluate` | Compute metrics from an existing prediction TSV. |
+| `cache-embeddings`, `cache-paraphrase-embeddings` | Pre-warm SigLIP caches. |
 
-You can also switch the baseline query text:
+Most commands accept `--pool {tune,heldout}` to operate on the
+locked-in pools.
 
-```bash
-uv run python main.py baseline --language EN --split dev --alpha 0 --query-mode sentence
-uv run python main.py baseline --language EN --split dev --alpha 0 --query-mode compound
-uv run python main.py baseline --language EN --split dev --alpha 0 --query-mode paraphrase --sense-mode single_step --paraphrase-mode two_step --precomputed llm_outputs/EN_dev.tsv
+---
+
+## Pipeline at a glance
+
+```
+Phase 0  Baseline: cosine(sentence_emb, fused_candidate_emb), α=0 wins
+Phase 1  Sense classification (LLM) — dataset-aligned advanced prompt, 94% acc on tune
+Phase 2  Paraphrase (LLM)            — rewrite sentence with conventional meaning if idiomatic
+Phase 3  Semantic axis               — v_lit, v_fig, u = (v_fig − v_lit)/‖·‖
+Phase 4  Projection + distractor     — anchor_max: d_i = 1 − max cos(image_i, anchor_k)
+                                        Demote argmax(d_i) to rank 5.
+Phase 5  LLM rank-1 refinement       — pick between top 2 in the sense-matching cluster
 ```
 
-Meaning of `query-mode`:
-- `sentence` = use full context sentence as the query text
-- `compound` = use only the PIE string as the query text
-- `paraphrase` = use the LLM-generated paraphrased sentence as the query text
-
-Baseline `--output` now writes a candidate-level score TSV, not a submission-style ranking file.
-
-### 3. Sense Classification Evaluation
-
-Compare the minimal baseline prompt against an advanced prompt:
-
-```bash
-uv run python main.py evaluate-sense --language EN --split dev --sense-mode single_step
-uv run python main.py evaluate-sense --language EN --split dev --sense-mode two_step
-```
-
-Sense modes:
-- `single_step` = one advanced prompt call
-- `two_step` = literal-first scaffold call + final decision call
-
-Verbose output:
-
-```bash
-uv run python main.py evaluate-sense --language EN --split dev --sense-mode two_step --verbose
-```
-
-### 4. Full Pipeline
-
-```bash
-uv run python main.py run --ablation full --language EN --split dev --sense-mode two_step
-uv run python main.py run --ablation axis_distractor --language EN --split dev --sense-mode single_step
-```
-
-Ablations:
-- `baseline`
-- `axis_only`
-- `axis_distractor`
-- `full`
-
-### 5. Compare All Ablations
-
-```bash
-uv run python main.py ablation --language EN --split dev --sense-mode two_step
-```
-
-### 6. Precompute LLM Outputs
-
-```bash
-uv run python main.py precompute --language EN --split dev --output llm_outputs/EN_dev.tsv
-```
-
-Paraphrase mode can also be selected explicitly:
-
-```bash
-uv run python main.py precompute --language EN --split dev --paraphrase-mode single_step --output llm_outputs/EN_dev_para1.tsv
-uv run python main.py precompute --language EN --split dev --paraphrase-mode two_step --output llm_outputs/EN_dev_para2.tsv
-```
-
-### 7. Warm Paraphrase Query Cache
-
-```bash
-uv run python main.py cache-paraphrase-embeddings --language EN --split dev --sense-mode single_step --paraphrase-mode two_step --precomputed llm_outputs/EN_dev_para2.tsv
-```
-
-This writes paraphrase-query caches under `.paraphrase_embedding_cache/`.
-
-### 8. Generate Submissions
-
-```bash
-uv run python main.py submit --ablation full --sense-mode two_step --output-dir submissions/
-```
-
-## LLM Caching
-
-LLM calls are cached in:
-- `.llm_cache.db`
-- `llm_cache_log.jsonl`
-
-The cache stores:
-- prompt
-- raw response
-- parsed response
-- provider
-- model
-- temperature
-- response format
-- timestamp
-
-This is meant to prevent repeated API spending during prompt experiments.
-
-Prompts are language-aware:
-- EN examples use English prompt instructions
-- PT examples use Portuguese prompt instructions
-
-## Prompt Variants
-
-### Sense Baseline Prompt
-
-The baseline prompt only asks for:
-- `sense`
-
-### Sense Advanced `single_step`
-
-One call that asks for:
-- `sense`
-- `literal_exemplars`
-- `literal_cues`
-- `figurative_cues`
-
-### Sense Advanced `two_step`
-
-Two calls:
-1. literal/figurative scaffold
-2. final `sense` decision using that scaffold
-
-### Paraphrase Modes
-
-- `single_step` = directly rewrite the sentence non-figuratively
-- `two_step` = first fill a blank with the literal meaning, then rewrite the sentence using that meaning
-
-Literal sentences are not paraphrased; the original sentence is kept as-is.
-
-## Reporting Helpers
-
-Baseline score TSVs can be summarized into report-ready Markdown/CSV with:
-
-```bash
-python scripts/summarize_baseline_outputs.py
-```
-
-This produces:
-- `outputs/baseline_summary.csv`
-- `outputs/baseline_summary.md`
-- `outputs/report_baseline_table.md`
-
-## Recommended Workflow
-
-If continuing experiments from the current codebase, use this order:
-
-1. Warm the split cache you need.
-2. Run baseline experiments on `EN/dev`.
-3. Compare `query-mode sentence` vs `query-mode compound`.
-4. Compare `evaluate-sense` results on `EN/dev`.
-5. Optionally repeat on `PT/dev`.
-6. Freeze the best settings.
-7. Run full pipeline ablations on `EN/dev`.
-8. Only after that, run held-out checks and multilingual submission generation.
-
-## Recommended Splits
-
-Use:
-- `EN/train`, `PT/train` for development
-- `EN/dev`, `PT/dev` for prompt/model selection
-- `EN/test`, `PT/test` for later held-out checks
-- `EN/xeval`, `PT/xeval` for extra robustness analysis
-- `data/test` only for final multilingual evaluation
-
-## Project Structure
-
-```text
-src/
-├── config.py
-├── data/
-│   ├── loader.py
-│   ├── paths.py
-│   └── submission.py
-├── evaluation/
-│   └── metrics.py
-├── models/
-│   ├── encoder.py
-│   └── llm.py
-└── pipeline/
-    ├── axis.py
-    ├── baseline.py
-    ├── context.py
-    ├── embedding_cache.py
-    ├── precompute.py
-    ├── projection.py
-    ├── ranking.py
-    ├── runner.py
-    └── sense.py
-main.py
-config.yaml
-README.md
-evaluation_protocol.md
-plan.md
-```
-
-## Notes For Colab
-
-- Prefer copying `data/` to local Colab disk instead of reading directly from Google Drive symlinks.
-- If cache format changes, delete `.embedding_cache/` and rebuild it.
-- Do not commit cache zips or generated artifacts to git.
-
-## Adding Dependencies
-
-```bash
-uv add <package>
-uv sync
-uv run pytest
-```
-
-After adding dependencies, commit both `pyproject.toml` and `uv.lock`.
+Full math, prompt templates, and ablation tables in `paper/`.

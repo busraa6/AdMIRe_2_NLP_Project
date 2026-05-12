@@ -20,7 +20,14 @@ uv run python main.py submit --ablation full --output-dir submissions/   # Gener
 uv run pytest                                                            # Run tests
 ```
 
-Requires `GEMINI_API_KEY` or `OPENAI_API_KEY` env vars for Phases 1–5.
+Requires `OPENAI_API_KEY` for Phases 1–5 (default model: `gpt-5.2`,
+reasoning effort `none`). Precomputed Phase 1+2 outputs for the tune
+and heldout pools ship with the repo at `llm_outputs/{tune,heldout}.tsv`,
+so the ablation step needs no LLM calls unless the `full` config (Phase 5)
+is being run.
+
+For an end-to-end reproduction recipe, see `README.md`. For the
+codebase reference, see `paper/technical.md`.
 
 ## Evaluation Protocol (locked in)
 
@@ -56,7 +63,7 @@ The pools are defined in `src/data/loader.py::POOLS`.
 - `src/config.py` — Config dataclasses, `ABLATION_CONFIGS` dict
 - `src/data/` — Data loading (`loader.py`), path resolution (`paths.py`), submission output (`submission.py`)
 - `src/models/encoder.py` — SigLIP2 wrapper (lazy load, batched, L2-normalized)
-- `src/models/llm.py` — Gemini primary + OpenAI fallback + SQLite disk cache
+- `src/models/llm.py` — OpenAI client with persistent SQLite disk cache
 - `src/pipeline/` — Phases 0–5 (baseline, sense, context, axis, projection, ranking) + `runner.py` orchestrator
 - `src/evaluation/metrics.py` — nDCG@5 with relevance [3,1,0,0,0], top-1 accuracy
 - `main.py` — CLI with subcommands: baseline, run, evaluate, ablation, submit
