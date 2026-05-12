@@ -14,8 +14,8 @@ wheels/
 Sample Data.zip
 data.zip
 
-# LLM cache (SQLite is the single source of truth; JSONL log is redundant)
-.llm_cache.db
+# LLM cache (JSONL log is redundant — SQLite is the single source of truth)
+# .llm_cache.db is tracked so reproducers don't need to re-pay for any calls.
 llm_cache_log.jsonl
 
 # Note: llm_outputs/ used to be ignored, but tune.tsv/heldout.tsv are now
