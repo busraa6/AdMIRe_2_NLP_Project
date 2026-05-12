@@ -184,7 +184,7 @@ YZV405E_2526_Hedgehogs/
 ├── outputs/                      # sense_eval reports
 ├── submission_zips/              # pre-built CodaBench zips
 ├── data/                         # 4.5 GB, NOT in git — see "Getting the data"
-├── teammates/                    # parallel implementations (not part of the system)
+├── extra_experiments/            # parallel exploratory notebooks (not part of the system)
 └── proposal.pdf                  # original project proposal
 ```
 
