@@ -1,30 +1,30 @@
 {
   "schemaVersion": 2,
   "toolVersion": "0.1.0",
-  "lastExportAt": "2026-04-22T12:35:03.960Z",
+  "lastExportAt": "2026-05-12T10:44:27.335Z",
   "sessions": [
     {
       "sessionId": "1c36b325-78f1-4309-b679-ff3383848bea",
       "author": "NeoAcar",
-      "exportedAt": "2026-04-22T12:35:03.921Z",
+      "exportedAt": "2026-05-12T10:44:27.326Z",
       "sourceProjectRoot": "/home/neo/PythonProjects/YZV405E_2526_Hedgehogs",
       "title": "admire-2-multimodal-pipeline",
       "firstTimestamp": "2026-03-19T20:42:36.527Z",
-      "lastTimestamp": "2026-03-25T19:04:25.103Z",
+      "lastTimestamp": "2026-05-12T10:44:20.855Z",
       "totalRedactionHits": 0,
       "totalMalformed": 0,
       "totalRecovered": 0,
       "totalSkipped": 0,
-      "sourceMtimeMs": 1776709294382.7947,
-      "sourceRecordCount": 831,
+      "sourceMtimeMs": 1778582661012.5652,
+      "sourceRecordCount": 4226,
       "artifacts": [
         {
           "kind": "transcript",
           "bundlePath": "main.jsonl",
           "originalRelativePath": "",
-          "recordCount": 831,
+          "recordCount": 4226,
           "redactionHits": 0,
-          "bytes": 1928281
+          "bytes": 8595339
         },
         {
           "kind": "subagent",
@@ -85,6 +85,12 @@
           "originalRelativePath": "subagents/agent-ab461f90d109dbeeb.meta.json",
           "redactionHits": 0,
           "bytes": 76
+        }
+      ],
+      "previousExports": [
+        {
+          "author": "NeoAcar",
+          "exportedAt": "2026-04-22T12:35:03.921Z"
         }
       ]
     }
