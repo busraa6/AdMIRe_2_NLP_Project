@@ -13,6 +13,11 @@ prompt + anchor-based distractor + Phase 5 LLM refinement. On the
 held-out pool it generalises to **0.9221 nDCG@5 / 0.8129 Top-1**.
 Detailed numbers are in [`paper/results.md`](paper/results.md).
 
+**Team:** Sude Dilay Tunç, Büşra Şahin, Mehmet Emin Acar (Istanbul Technical University)
+
+**Final report:** [`nlp_final_report.pdf`](nlp_final_report.pdf) (system description, ablations and the
+official CodaBench results). Project proposal: [`proposal.pdf`](proposal.pdf).
+
 ---
 
 ## Reproducing the paper
@@ -158,6 +163,8 @@ Full rationale in [`paper/evaluation_protocol.md`](paper/evaluation_protocol.md)
 | Design notes for distractor detection ideas | [`distractor_detection_ideas.md`](distractor_detection_ideas.md) |
 | Future-work plan: global figurative axis | [`global_axis_plan.md`](global_axis_plan.md) |
 | Pre-built CodaBench submission zips | [`submission_zips/`](submission_zips/) |
+| Final report and proposal | [`nlp_final_report.pdf`](nlp_final_report.pdf), [`proposal.pdf`](proposal.pdf) |
+| Exploratory Gemini pipelines and the CLIP vs SigLIP2 study (report appendices D and F) | [`extra_experiments/`](extra_experiments/) |
 
 ---
 
@@ -184,7 +191,8 @@ YZV405E_2526_Hedgehogs/
 ├── outputs/                      # sense_eval reports
 ├── submission_zips/              # pre-built CodaBench zips
 ├── data/                         # 4.5 GB, NOT in git — see "Getting the data"
-├── extra_experiments/            # parallel exploratory notebooks (not part of the system)
+├── extra_experiments/            # exploratory notebooks: encoder study, hybrid Gemini pipelines (see its README)
+├── nlp_final_report.pdf          # final report
 └── proposal.pdf                  # original project proposal
 ```
 
