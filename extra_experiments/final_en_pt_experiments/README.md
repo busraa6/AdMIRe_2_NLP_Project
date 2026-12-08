@@ -60,18 +60,18 @@ After executing the ultimate $2 \times 2 \times 3$ ablation matrix, our findings
 
 ---
 
-## 4. How to Run the Final Pipeline (`final_en_pt.py`)
+## 4. How to Run the Final Pipeline (`final_en_pt_results.ipynb`)
 
-The provided Python script executes the fully optimized, grid-searched pipelines for both languages. 
+The notebook `final_en_pt_results.ipynb` executes the fully optimized, grid-searched pipelines for both languages. 
 
 ### Prerequisites
 1. **Google Colab:** This code is optimized for execution in a GPU-accelerated Colab environment.
-2. **API Key:** Navigate to Colab's "Secrets" tab (🔑) and add your Gemini API key under the name `GEMINI_API_KEY`. Enable "Notebook access".
+2. **API Key:** Open Colab's "Secrets" tab and add your Gemini API key under the name `GEMINI_API_KEY`. Enable "Notebook access".
 3. **Data Structure:** Ensure your training data is uploaded and structured appropriately (e.g., `/content/train_data/EN/` and `/content/train_data/PT/`). 
-4. **Pre-computed LLM TSVs:** The script expects the Phase 2 LLM outputs to be available to save redundant API calls (`EN_train_phase2_completed.tsv` and `PT_train_two_phase.tsv`).
+4. **Pre-computed LLM TSVs:** The notebook expects the Phase 2 LLM outputs to be available to save redundant API calls (`EN_train_phase2_completed.tsv` and `PT_train_two_phase.tsv`).
 
 ### Execution Steps
-1. Run the script. It will automatically install the necessary packages (`google-genai`, `transformers`, `pydantic`, etc.).
-2. The script will initialize SigLIP2 and OpenAI CLIP into GPU memory.
+1. Run the notebook. It will automatically install the necessary packages (`google-genai`, `transformers`, `pydantic`, etc.).
+2. The notebook initializes SigLIP2 and OpenAI CLIP into GPU memory.
 3. It will load the datasets, precompute the embeddings, and execute the exact mathematical clustering and distractor logic discussed above.
 4. The console will output the comprehensive ablation matrices for both languages, proving the superiority of the Hybrid configurations.

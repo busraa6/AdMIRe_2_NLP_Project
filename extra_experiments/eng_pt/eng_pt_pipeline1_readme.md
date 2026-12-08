@@ -2,7 +2,7 @@
 
 **Team Hedgehogs** | Progress Update & Technical Documentation
 
-This document outlines our progress in developing a zero-shot multimodal ranking pipeline for AdMIRe 2 Subtask A in the notebook with the name "en_pt_pipeline_run1.ipynb" in the same folder with thiis file. This report specifically covers our initial geometric approach, the mathematical formulation of our distractor penalty, and the results of our hyperparameter grid search on the English and Portuguese development sets.
+This document outlines our progress in developing a zero-shot multimodal ranking pipeline for AdMIRe 2 Subtask A in the notebook with the name "en_pt_pipeline_run1.ipynb" in the same folder with this file. This report specifically covers our initial geometric approach, the mathematical formulation of our distractor penalty, and the results of our hyperparameter grid search on the English and Portuguese development sets.
 
 ## 1. The Core Approach & Reasoning
 
@@ -61,7 +61,7 @@ To replicate this grid search pipeline, follow these steps:
 
 1. Open Google Colab.
 
-2. Click the **Secrets** icon (🔑) on the left sidebar.
+2. Click the **Secrets** icon on the left sidebar.
 
 3. Add a new secret named `GEMINI_API_KEY` and paste your API key. Enable "Notebook access".
 

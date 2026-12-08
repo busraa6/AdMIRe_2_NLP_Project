@@ -1,7 +1,7 @@
 # AdMIRe 2: The Hybrid LLM-SigLIP Pipeline
 
 **Team Hedgehogs** | Progress Update & Technical Documentation
-This document outlines our progress in developing a zero-shot multimodal ranking pipeline for AdMIRe 2 Subtask A in the notebook with the name "en_pt_pipeline_run1.ipynb" in the same folder with thiis file.
+This document outlines our progress in developing a zero-shot multimodal ranking pipeline for AdMIRe 2 Subtask A in the notebook "en_pt_pipeline_run2.ipynb" in the same folder as this file.
 It explains our transition from a purely geometric baseline to a **Hybrid LLM-Caption + SigLIP-Vision Pipeline** for AdMIRe 2 Subtask A. This approach yielded a massive performance increase, achieving **>0.90 nDCG@5** on both English and Portuguese development sets, and represents our final methodology.
 
 ## 1. The Core Problem & Our Reasoning
@@ -63,7 +63,7 @@ To replicate this hybrid pipeline or generate predictions, follow these steps in
 
 ### Step 1: Secure the API Key
 
-1. Click on the **Secrets** icon (🔑) on the left sidebar of Colab.
+1. Click on the **Secrets** icon on the left sidebar of Colab.
 
 2. Add a new secret named `GEMINI_API_KEY` and paste your Google Gemini API key.
 

@@ -12,7 +12,7 @@ We propose a modular, zero-shot pipeline that decouples sense disambiguation fro
 
 ---
 
-## 📓 Notebook Directory & Results
+## Notebooks and Results
 
 We conducted four experimental runs to compare the performance of **CLIP (ViT-L/14)** and **SigLIP2 (SO400M)** encoders across English (EN) and Portuguese (PT) development data.
 
@@ -26,7 +26,7 @@ We conducted four experimental runs to compare the performance of **CLIP (ViT-L/
 
 ---
 
-## 📊 Comparative Performance
+## Comparative Performance
 
 | Notebook | Lang | Encoder | Best Params | **nDCG@5 Score** |
 | :--- | :--- | :--- | :--- | :--- |
@@ -37,7 +37,7 @@ We conducted four experimental runs to compare the performance of **CLIP (ViT-L/
 
 ---
 
-## 💡 Key Findings
+## Key Findings
 * **Multilingual Performance**: SigLIP2 demonstrated superior multilingual robustness, improving the Portuguese nDCG@5 score by approximately 34% compared to CLIP.
 * **Optimal Representation ($\alpha$)**: Image-only candidate representations ($\alpha=0.0$) consistently outperformed caption-fused models in the Portuguese dataset, likely due to noise in machine-generated captions.
 * **Distractor Geometry ($\beta$)**: Achieving our highest score (0.8723) required relying entirely on the orthogonal residual ($\beta=1.0$) to identify distractors.
