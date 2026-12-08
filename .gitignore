@@ -13,6 +13,9 @@ wheels/
 .env
 .env.local
 
+# Local Claude Code session logs
+.claude-shared/
+
 # Local Drive snapshot folder (mirrors Drive backup; large and redundant
 # with .llm_cache.db / llm_outputs/ that are already tracked).
 YZV405E_sync/
